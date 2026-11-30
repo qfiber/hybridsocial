@@ -1474,6 +1474,8 @@ defmodule Hybridsocial.Social.Posts do
         {:ok, boost} ->
           update_boost_count(post_id, 1)
           Hybridsocial.Notifications.notify_boost(identity_id, post)
+          Hybridsocial.Cache.FeedCache.invalidate_home_timeline(identity_id)
+          federate_boost(post, boost, :announce)
           {:ok, boost}
 
         {:error, changeset} ->
@@ -1481,6 +1483,42 @@ defmodule Hybridsocial.Social.Posts do
       end
     end
   end
+
+  # Announce to the booster's followers and the post's author (a remote
+  # author's instance needs it to count and notify the boost). Undo reuses
+  # the same Announce id, which is how the peer finds the reblog to drop.
+  defp federate_boost(post_or_id, boost, action) do
+    Hybridsocial.Federation.deliver_async(fn ->
+      identity = Repo.get(Hybridsocial.Accounts.Identity, boost.identity_id)
+      post = post_or_id |> load_post_for_boost() |> Repo.preload(:identity)
+
+      if post && post.identity && identity && is_binary(identity.private_key) do
+        announce = Hybridsocial.Federation.ActivityBuilder.build_announce(identity, post, boost)
+
+        activity =
+          case action do
+            :announce ->
+              announce
+
+            :undo ->
+              %{
+                "@context" => "https://www.w3.org/ns/activitystreams",
+                "id" => announce["id"] <> "/undo",
+                "type" => "Undo",
+                "actor" => announce["actor"],
+                "to" => announce["to"],
+                "cc" => announce["cc"],
+                "object" => announce
+              }
+          end
+
+        Hybridsocial.Federation.Publisher.publish(activity, identity)
+      end
+    end)
+  end
+
+  defp load_post_for_boost(%Post{} = post), do: post
+  defp load_post_for_boost(post_id), do: Repo.get(Post, post_id)
 
   # Boosting has two gates: the viewer must be able to read the post
   # in the first place (else it 404s, matching `show`), and the post
@@ -1509,6 +1547,8 @@ defmodule Hybridsocial.Social.Posts do
         case Repo.delete(boost) do
           {:ok, boost} ->
             update_boost_count(post_id, -1)
+            Hybridsocial.Cache.FeedCache.invalidate_home_timeline(identity_id)
+            federate_boost(boost.post_id, boost, :undo)
             {:ok, boost}
 
           error ->

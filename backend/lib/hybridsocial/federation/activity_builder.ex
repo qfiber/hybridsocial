@@ -275,16 +275,18 @@ defmodule Hybridsocial.Federation.ActivityBuilder do
 
   # --- Announce (Boost) ---
 
-  def build_announce(identity, post) do
+  # The id is keyed on the boost row, not a timestamp: Mastodon resolves an
+  # `Undo{Announce}` by the Announce's id, so unboost must resend the same one.
+  def build_announce(identity, post, boost) do
     post = maybe_preload(post, :identity)
     actor_url = actor_url(identity)
 
     %{
       "@context" => @context,
-      "id" => activity_id(identity.id, "announce", post.id),
+      "id" => "#{base_url()}/activities/#{identity.id}/announce/#{boost.id}",
       "type" => "Announce",
       "actor" => actor_url,
-      "published" => format_datetime(DateTime.utc_now()),
+      "published" => format_datetime(boost.inserted_at),
       "to" => [@public],
       # Same fix as Like — when the boosted post is remote, this needs
       # the remote ap_actor_url so the post author's instance receives

@@ -11,6 +11,7 @@
   import ShareToGroupModal from './ShareToGroupModal.svelte';
   import { addToast } from '$lib/stores/toast.js';
   import { markSeen } from '$lib/utils/seen-posts.js';
+  import { clearHomeFeed } from '$lib/stores/home-feed-cache.js';
   import { t } from '$lib/stores/i18n.js';
   // Plain translate for imperative use (toasts / config objects).
   import { t as translate } from '$lib/utils/i18n.js';
@@ -335,6 +336,8 @@
         isBoosted = true;
         boostCount += 1;
       }
+      // The saved Home copy predates this boost; refetch on the next visit.
+      clearHomeFeed();
     } catch {
       // Revert on error
     }
