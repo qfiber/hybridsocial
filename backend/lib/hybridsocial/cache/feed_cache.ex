@@ -21,6 +21,8 @@ defmodule Hybridsocial.Cache.FeedCache do
 
   def invalidate_home_timeline(identity_id) do
     Cache.delete("feed:home:#{identity_id}")
+    # TimelineController's serialized first page of Latest.
+    Cache.delete("feed:home:ser:#{identity_id}:chrono")
   end
 
   def invalidate_public_timeline do

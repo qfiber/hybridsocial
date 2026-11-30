@@ -234,7 +234,7 @@ defmodule Hybridsocial.Federation.ActivityBuilderTest do
     end
   end
 
-  describe "build_announce/2" do
+  describe "build_announce/3" do
     test "builds an Announce activity" do
       identity = create_user("mike", "mike@example.com")
       other = create_user("nina", "nina@example.com")
@@ -246,7 +246,8 @@ defmodule Hybridsocial.Federation.ActivityBuilderTest do
         })
 
       post = Hybridsocial.Repo.preload(post, :identity)
-      activity = ActivityBuilder.build_announce(identity, post)
+      {:ok, boost} = Posts.boost(post.id, identity.id)
+      activity = ActivityBuilder.build_announce(identity, post, boost)
 
       assert activity["type"] == "Announce"
       assert activity["actor"] == "http://localhost:4002/actors/#{identity.id}"
@@ -254,6 +255,21 @@ defmodule Hybridsocial.Federation.ActivityBuilderTest do
       assert @public in activity["to"]
       assert "http://localhost:4002/actors/#{identity.id}/followers" in activity["cc"]
       assert "http://localhost:4002/actors/#{other.id}" in activity["cc"]
+    end
+
+    # Undo{Announce} is matched by the Announce's id, so rebuilding it at
+    # unboost time must give the id that was delivered at boost time.
+    test "the id is stable per boost" do
+      identity = create_user("mike2", "mike2@example.com")
+      other = create_user("nina2", "nina2@example.com")
+      {:ok, post} = Posts.create_post(other.id, %{"content" => "x", "visibility" => "public"})
+      {:ok, boost} = Posts.boost(post.id, identity.id)
+
+      a = ActivityBuilder.build_announce(identity, post, boost)
+      b = ActivityBuilder.build_announce(identity, post, boost)
+
+      assert a["id"] == b["id"]
+      assert a["id"] == "http://localhost:4002/activities/#{identity.id}/announce/#{boost.id}"
     end
   end
 
