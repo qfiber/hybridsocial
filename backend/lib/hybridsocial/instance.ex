@@ -397,21 +397,39 @@ defmodule Hybridsocial.Instance do
     end
   end
 
+  # Stats describe THIS server — the figures other servers, apps and
+  # directories read from NodeInfo and /api/v1/instance. The identities and
+  # posts tables also hold every remote account and post this server has
+  # seen, so counting them unfiltered reported the federation cache as local
+  # users/posts (tens of thousands of "users" with a few dozen active).
   defp user_count do
     from(i in "identities",
-      where: i.type == "user" and is_nil(i.deleted_at),
+      where: i.type == "user" and i.is_local == true and is_nil(i.deleted_at),
       select: count(i.id)
     )
     |> Repo.one() || 0
   end
 
   defp post_count do
-    from(p in "posts", where: is_nil(p.deleted_at), select: count(p.id))
+    from(p in "posts",
+      join: i in "identities",
+      on: i.id == p.identity_id,
+      where: is_nil(p.deleted_at) and i.is_local == true,
+      select: count(p.id)
+    )
     |> Repo.one() || 0
   end
 
+  # Peers known to this server: distinct hosts of the remote accounts it has
+  # seen. (The legacy `remote_actors` table is no longer written, so it read 0.)
   defp domain_count do
-    from(r in "remote_actors", select: count(fragment("DISTINCT ?", r.domain)))
+    from(i in "identities",
+      where: i.is_local == false and not is_nil(i.ap_actor_url),
+      select:
+        count(
+          fragment("DISTINCT lower(split_part(split_part(?, '/', 3), ':', 1))", i.ap_actor_url)
+        )
+    )
     |> Repo.one() || 0
   end
 
