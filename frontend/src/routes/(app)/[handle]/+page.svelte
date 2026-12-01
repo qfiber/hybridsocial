@@ -502,6 +502,7 @@
       <Tabs {tabs} bind:active={activeTab}>
         {#if activeTab === 'posts' || activeTab === 'replies' || activeTab === 'media' || activeTab === 'reactions'}
           <FeedList
+            restoreKey={`profile:${handle}:${activeTab}`}
             posts={displayPosts}
             loading={feed.loading}
             hasMore={feed.hasMore}

@@ -19,6 +19,8 @@
     onsort,
     oncomment,
     onview,
+    resumeAt = 0,
+    onprogress,
   }: {
     post: Post;
     video: MediaAttachment;
@@ -44,6 +46,10 @@
       completed: boolean,
       replayed: boolean,
     ) => void;
+    /** Where the viewer left this clip (seconds); playback resumes there. */
+    resumeAt?: number;
+    /** Reports the playback position so the page can remember it. */
+    onprogress?: (seconds: number) => void;
   } = $props();
 
   // --- Player element + playback state -------------------------------------
@@ -112,13 +118,22 @@
   let impressionSent = false;
   let endReported = false;
 
+  let resumed = false;
   function onLoadedMetadata() {
-    if (videoEl) duration = videoEl.duration || 0;
+    if (!videoEl) return;
+    duration = videoEl.duration || 0;
+    // Pick up where the viewer left off — unless that was the very end.
+    if (!resumed && resumeAt > 0 && (!duration || resumeAt < duration - 1)) {
+      resumed = true;
+      videoEl.currentTime = resumeAt;
+      currentTime = resumeAt;
+    }
   }
 
   function onTimeUpdate() {
     if (!videoEl || scrubbing) return;
     currentTime = videoEl.currentTime;
+    onprogress?.(currentTime);
     // Fire the impression only once we have a real duration — the backend
     // rejects total_duration <= 0.
     if (!impressionSent && Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
