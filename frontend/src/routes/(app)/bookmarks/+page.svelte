@@ -31,6 +31,7 @@
   <h1 class="sticky-section-head bookmarks-title">Bookmarks</h1>
 
   <FeedList
+    restoreKey="bookmarks"
     posts={feed.posts}
     loading={feed.loading}
     hasMore={feed.hasMore}

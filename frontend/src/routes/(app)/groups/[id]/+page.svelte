@@ -222,6 +222,7 @@
             />
           {/if}
           <FeedList
+            restoreKey={`group:${groupId}`}
             posts={feed.posts}
             loading={feed.loading}
             hasMore={feed.hasMore}

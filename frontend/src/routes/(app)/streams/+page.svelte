@@ -1,5 +1,25 @@
+<script lang="ts" module>
+  import type { Post as MemoPost } from '$lib/api/types.js';
+
+  // The Streams feed as the viewer left it, kept for the session so coming
+  // back (from a notification, another tab…) resumes the same clip at the
+  // same moment instead of starting over. Only reused for the same filters
+  // and while fresh.
+  interface StreamsMemo {
+    key: string;
+    posts: MemoPost[];
+    cursor: string | null;
+    hasMore: boolean;
+    scrollTop: number;
+    positions: Record<string, number>;
+    savedAt: number;
+  }
+  const MEMO_MAX_AGE_MS = 30 * 60 * 1000;
+  let memo: StreamsMemo | null = null;
+</script>
+
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { api } from '$lib/api/client.js';
   import type { Post, MediaAttachment } from '$lib/api/types.js';
   import StreamPlayer from '$lib/components/streams/StreamPlayer.svelte';
@@ -147,7 +167,50 @@
     return params;
   }
 
+  // Playback position per clip (plain object: written on every timeupdate,
+  // read only when the page is rebuilt from the memo).
+  const positions: Record<string, number> = {};
+  // Last scroll offset of the feed, kept outside the element so it can still
+  // be saved after the element is gone (on leaving the page).
+  let lastScrollTop = 0;
+
+  function resetPositions(next: Record<string, number> = {}) {
+    for (const k of Object.keys(positions)) delete positions[k];
+    Object.assign(positions, next);
+  }
+
+  function rememberFeed() {
+    if (loading || error || posts.length === 0) return;
+    memo = {
+      key: JSON.stringify(streamParams()),
+      posts,
+      cursor,
+      hasMore,
+      scrollTop: lastScrollTop,
+      positions: { ...positions },
+      savedAt: Date.now(),
+    };
+  }
+
+  async function restoreFeed(): Promise<boolean> {
+    const saved = memo;
+    if (!saved || saved.key !== JSON.stringify(streamParams())) return false;
+    if (Date.now() - saved.savedAt > MEMO_MAX_AGE_MS) return false;
+    posts = saved.posts;
+    cursor = saved.cursor;
+    hasMore = saved.hasMore;
+    resetPositions(saved.positions);
+    lastScrollTop = saved.scrollTop;
+    loading = false;
+    await tick();
+    // The feed snaps clip by clip; land back on the same one.
+    if (feedEl) feedEl.scrollTop = saved.scrollTop;
+    return true;
+  }
+
   async function loadStreams() {
+    resetPositions();
+    lastScrollTop = 0;
     loading = true;
     error = '';
     cursor = null;
@@ -230,7 +293,10 @@
     } catch {
       /* ignore */
     }
-    loadStreams();
+    restoreFeed().then((restored) => {
+      if (!restored) loadStreams();
+    });
+    return () => rememberFeed();
   });
 </script>
 
@@ -298,7 +364,15 @@
       <p class="state-sub">{$t('streams.empty_hint')}</p>
     </div>
   {:else}
-    <div class="streams-feed" bind:this={feedEl} onscroll={maybeLoadMore}>
+    <div
+      class="streams-feed"
+      bind:this={feedEl}
+      onscroll={() => {
+        maybeLoadMore();
+        lastScrollTop = feedEl?.scrollTop ?? lastScrollTop;
+        rememberFeed();
+      }}
+    >
       {#each streams as post (post.id)}
         {@const v = streamVideo(post)}
         {#if v}
@@ -316,6 +390,10 @@
             onsearch={() => { sortOpen = false; searchOpen = !searchOpen; }}
             onsort={() => { searchOpen = false; sortOpen = !sortOpen; }}
             onview={(w, t, c, r) => reportView(post.id, w, t, c, r)}
+            resumeAt={positions[post.id] ?? 0}
+            onprogress={(s) => {
+              positions[post.id] = s;
+            }}
           />
         {/if}
       {/each}

@@ -119,6 +119,7 @@
   </div>
 
   <FeedList
+    restoreKey={`tag:${tag}`}
     posts={feed.posts}
     loading={feed.loading}
     hasMore={feed.hasMore}

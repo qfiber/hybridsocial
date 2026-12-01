@@ -211,6 +211,7 @@
             />
           {/if}
           <FeedList
+            restoreKey={`page:${pageId}`}
             posts={feed.posts}
             loading={feed.loading}
             hasMore={feed.hasMore}
