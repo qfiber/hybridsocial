@@ -1,6 +1,8 @@
 defmodule Hybridsocial.InstanceTest do
   use Hybridsocial.DataCase, async: false
 
+  import Ecto.Query
+
   alias Hybridsocial.Instance
 
   setup do
@@ -23,6 +25,45 @@ defmodule Hybridsocial.InstanceTest do
     assert ni.software.name == "hybridsocial"
     assert "activitypub" in ni.protocols
     assert is_integer(ni.usage.localPosts)
+  end
+
+  test "stats count this server's users and posts, not the remote ones it has seen" do
+    local = create_user("stats_local", "stats_local@example.com")
+    remote = create_user("stats_remote", "stats_remote@example.com")
+
+    Hybridsocial.Repo.update_all(
+      from(i in Hybridsocial.Accounts.Identity, where: i.id == ^remote.id),
+      set: [is_local: false, ap_actor_url: "https://Remote.Example:443/users/stats_remote"]
+    )
+
+    before = Instance.stats()
+
+    for identity <- [local, remote] do
+      %Hybridsocial.Social.Post{}
+      |> Hybridsocial.Social.Post.create_changeset(%{
+        identity_id: identity.id,
+        content: "hello",
+        visibility: "public"
+      })
+      |> Hybridsocial.Repo.insert!()
+    end
+
+    stats = Instance.stats()
+    # Only the local post is counted.
+    assert stats.status_count == before.status_count + 1
+
+    # The remote account is not a user of this server, but its host is a peer.
+    local_users =
+      Hybridsocial.Repo.aggregate(
+        from(i in Hybridsocial.Accounts.Identity,
+          where: i.type == "user" and i.is_local == true and is_nil(i.deleted_at)
+        ),
+        :count
+      )
+
+    assert stats.user_count == local_users
+    assert stats.domain_count >= 1
+    assert Instance.nodeinfo().usage.users.total == local_users
   end
 
   test "user_agent/0 names the software, the real version and this instance" do
