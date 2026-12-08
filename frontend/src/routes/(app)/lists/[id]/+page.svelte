@@ -225,6 +225,7 @@
     </div>
 
     <FeedList
+      restoreKey={`list:${listId}`}
       posts={feed.posts}
       loading={feed.loading}
       hasMore={feed.hasMore}

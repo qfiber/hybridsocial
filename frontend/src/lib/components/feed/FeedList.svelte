@@ -7,6 +7,7 @@
   import { matchFilters } from '$lib/stores/content-filters.js';
   import { setFeedPosts, clearFeedPosts } from '$lib/stores/focused-post.js';
   import { t } from '$lib/stores/i18n.js';
+  import { readFeedSpot, saveFeedSpot } from '$lib/feed/feed-position.js';
 
   function isBoostEntry(entry: FeedEntry): entry is BoostEntry {
     return entry.type === 'boost';
@@ -24,6 +25,7 @@
     viewerContext = null,
     removeOnEvents = [],
     onloadmore,
+    restoreKey,
   }: {
     posts?: FeedEntry[];
     loading?: boolean;
@@ -48,6 +50,12 @@
      */
     removeOnEvents?: string[];
     onloadmore?: () => void;
+    /**
+     * Remember where the viewer was in this feed under this key, and bring
+     * them back to the same post when the page is opened again this session
+     * (loading a few more pages if that post is further down).
+     */
+    restoreKey?: string;
   } = $props();
 
   let sentinelEl: HTMLDivElement | undefined = $state();
@@ -325,13 +333,108 @@
     setFeedPosts(ids);
   });
 
+  // --- Resume where the viewer left off (restoreKey) -------------------------
+  let listEl: HTMLDivElement | undefined = $state();
+  // Read lazily, once the key is final (a page may fill in its id after the
+  // first render). undefined = not read yet.
+  let pendingSpot: ReturnType<typeof readFeedSpot> | undefined = undefined;
+  let spotLoads = 0;
+  let restoring = false;
+  const MAX_SPOT_LOADS = 5;
+
+  function headerOffset(): number {
+    const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height'));
+    return Number.isFinite(v) ? v : 60;
+  }
+
+  // The first feed item whose bottom is below the header is "where we are".
+  function recordSpot() {
+    if (!restoreKey || restoring || !listEl) return;
+    if (window.scrollY < 80) {
+      saveFeedSpot(restoreKey, null);
+      return;
+    }
+    const top = headerOffset();
+    for (const el of listEl.querySelectorAll<HTMLElement>('.feed-item')) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom > top) {
+        if (el.dataset.postId) saveFeedSpot(restoreKey, { entryId: el.dataset.postId, offset: r.top });
+        return;
+      }
+    }
+  }
+
+  // Bring that item back to the same height. Media lays out over the next
+  // frames, so keep correcting briefly — and stop at once if the viewer
+  // starts scrolling themselves.
+  function landOn(el: HTMLElement, offset: number) {
+    restoring = true;
+    let frames = 0;
+    const stop = () => {
+      frames = Infinity;
+    };
+    window.addEventListener('wheel', stop, { once: true, passive: true });
+    window.addEventListener('touchstart', stop, { once: true, passive: true });
+    const step = () => {
+      if (frames === Infinity || frames++ > 24) {
+        restoring = false;
+        window.removeEventListener('wheel', stop);
+        window.removeEventListener('touchstart', stop);
+        return;
+      }
+      const delta = el.getBoundingClientRect().top - offset;
+      if (Math.abs(delta) > 2) window.scrollBy(0, delta);
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  $effect(() => {
+    void posts.length;
+    if (pendingSpot === undefined) {
+      if (!restoreKey || /:(:|$)/.test(restoreKey)) return;
+      pendingSpot = readFeedSpot(restoreKey);
+    }
+    if (!pendingSpot || !listEl || loading) return;
+    const target = listEl.querySelector<HTMLElement>(
+      `.feed-item[data-post-id="${CSS.escape(pendingSpot.entryId)}"]`,
+    );
+    if (target) {
+      const { offset } = pendingSpot;
+      pendingSpot = null;
+      landOn(target, offset);
+    } else if (posts.length > 0 && hasMore && onloadmore && spotLoads < MAX_SPOT_LOADS) {
+      // Further down than the first page: fetch on until it shows up.
+      spotLoads++;
+      onloadmore();
+    } else if (posts.length > 0) {
+      pendingSpot = null; // gone (deleted, or too deep) — stay at the top
+    }
+  });
+
+  let spotQueued = false;
+  function onWindowScroll() {
+    if (!restoreKey || spotQueued) return;
+    spotQueued = true;
+    requestAnimationFrame(() => {
+      spotQueued = false;
+      recordSpot();
+    });
+  }
+
+  onMount(() => {
+    if (!restoreKey) return;
+    window.addEventListener('scroll', onWindowScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onWindowScroll);
+  });
+
   onDestroy(() => {
     clearFeedPosts();
     windowObserver?.disconnect();
   });
 </script>
 
-<div class="feed-list" role="feed" aria-label={$t('feed.post_feed')}>
+<div class="feed-list" role="feed" aria-label={$t('feed.post_feed')} bind:this={listEl}>
   {#if newPostsCount > 0}
     <button
       type="button"
