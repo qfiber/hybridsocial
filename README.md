@@ -5,274 +5,162 @@
 <h1 align="center">HybridSocial</h1>
 
 <p align="center">
-  A decentralized social networking platform built on <a href="https://www.w3.org/TR/activitypub/">ActivityPub</a>, designed for communities, organizations, and individuals who want control over their social experience.
+  A self-hosted social platform that federates over <a href="https://www.w3.org/TR/activitypub/">ActivityPub</a>.
 </p>
 
 <p align="center">
   <img src="docs/assets/demo.png" alt="HybridSocial platform demo" width="800">
 </p>
 
+## Status
+
+Version `2026.11.0` (CalVer, see [CHANGELOG.md](CHANGELOG.md)). In active development. The web
+app is the only client; a mobile app is planned but not started.
+Expect breaking changes between releases. AGPL v3.
+
+## How it works
+
+- **ActivityPub is a transport, not the data model.** Posts, groups, pages and DMs live in an
+  internal schema built for the features; AP objects are generated from it on the way out and
+  mapped into it on the way in. Actor URLs use UUIDs, so handle changes don't break federation.
+- **The backend is authoritative.** All permission and visibility checks happen server-side. The
+  frontend is a plain API client using a Mastodon-compatible REST API (it reports
+  `2.7.2 (compatible; …)`), so some Mastodon clients work against it too.
+- **Settings live in the database.** Limits, features and integrations are edited in the admin
+  panel at runtime. Environment variables cover infrastructure only.
+- **Events** go through NATS JetStream (durable) and Phoenix PubSub (real-time SSE/WebSocket).
+  Periodic jobs are self-scheduling GenServers; there is no job queue library.
+
 ## Features
 
-### Social
-- **Posts** with markdown, media attachments, polls, and content warnings
-- **7 reaction types** (Like, Love, Care, Angry, Sad, LOL, WTF)
-- **Boosts & Quote Posts** for sharing content
-- **Threaded conversations** with reply chains
-- **Direct Messages** with 1:1 and group DMs
-- **Groups** — public, private, and local-only with screening and auto-approval
-- **Pages/Organizations** with business profiles and branding
-- **Lists** for curated feeds
-- **Bookmarks**, pinned posts, scheduled posts
+**Posting.** Markdown (level depends on the account's tier), media, polls, content warnings,
+quotes, boosts, edits, drafts, scheduled posts, self-deleting timed posts, stories, bookmarks,
+pins, lists, hashtags, custom emoji. Seven reaction types (like, love, care, angry, sad, lol,
+wow). Post translation through a configurable provider (LibreTranslate by default).
 
-### Federation
-- Full **ActivityPub** support — interoperable with Mastodon, Pleroma, Akkoma, Misskey, and others
-- **WebFinger** discovery with UUID-based actor URLs (handle changes don't break federation)
-- **HTTP Signature** verification for secure server-to-server communication
-- **Actor migration** (Move activity) for transferring accounts between instances
-- **Relay support** for small instance discovery
-- **Instance policies** — allow, silence, suspend, block media, force NSFW per domain
+**Communities.** Groups (public, private, local-only; open, screening, approval or invite-only
+joins; member/moderator/admin/owner roles). Pages are separate organization identities with
+their own editor/moderator/admin roles and post under their own name.
 
-### Discovery
-- **Full-text search** (PostgreSQL + OpenSearch dual backend)
-- **Trending** posts and hashtags with manipulation resistance
-- **Algorithmic feed** ("For You") alongside chronological
-- **Video Streams** — short-form video clip feed
-- **Hashtag** timelines and exploration
+**Messaging.** 1:1 DMs, federated as direct statuses. Group DMs exist but are off by default.
 
-### Security
-- **RBAC** — Role-Based Access Control with 24 granular permissions and 4 system roles
-- **2FA** — TOTP with QR code setup and recovery codes
-- **OAuth2 + PKCE** for third-party app authentication
-- **PoW challenges** and **Cloudflare Turnstile** for registration protection
-- **Rate limiting** — per-endpoint with configurable limits via admin panel
-- **Content sanitization** — HTML allowlisting, SSRF prevention, magic byte validation
-- **Audit logging** — immutable log of all security events
-- **HTTP security headers** — CSP, HSTS, X-Frame-Options, Referrer-Policy
-- **Encrypted backups** — AES-256-GCM with admin-provided passphrase
-- **Session invalidation** on password change
-- **OWASP Top 10** compliant
+**Feeds.** Home in three orderings: chronological, algorithmic ("For You") and top. Local, global,
+hashtag, list, group and page timelines. An Explore tab with precomputed trending posts, tags and
+accounts. Streams, a vertical short-video feed. Keyset pagination throughout.
 
-### Admin
-- **Dashboard** with instance stats
-- **User management** — suspend, warn, delete
-- **Moderation** — reports, content filters, banned domains, IP blocks, webhooks
-- **Federation dashboard** — known instances, policies, delivery queue
-- **Theme editor** — live preview with WCAG contrast checking
-- **Role management** — create custom roles with specific permissions
-- **Configurable everything** — all settings editable at runtime via database, no restart needed
-- **Backup system** — encrypted database backups
+**Federation.** Inbox with origin/containment checks, HTTP Signatures (draft-cavage and RFC 9421),
+signed fetch, works with Mastodon secure mode. WebFinger, NodeInfo, instance actor, relays,
+account migration (`Move`), per-domain policies (silence, suspend, reject media, force NSFW) and
+MRF-style rewrite filters. Outbound delivery has retries, dedup, dead letters and a per-domain
+circuit breaker. Tested against Mastodon; other implementations less so.
 
-### Premium & Monetization
-- **Verification badges** — manual, domain, or paid verification
-- **Premium features** — extended post length, markdown, HD video, post analytics
-- **Donations** — Stripe, PayPal, Bitcoin, Ethereum support
-- **Data portability** — full export/import, GDPR-compliant account deletion
+**Accounts and security.** Passwords, TOTP 2FA with recovery codes, passkeys (WebAuthn),
+OAuth2 + PKCE for apps, session management. Registration can require email confirmation,
+proof-of-work, captcha (Turnstile or hCaptcha) and approval. New accounts start at a low trust
+level that blocks links and DMs to strangers until established. Private keys, TOTP secrets and
+emails are encrypted at rest (AES-256-GCM). Uploads are type-checked by magic bytes, stripped of
+EXIF, and optionally scanned with ClamAV. Unlocked local profiles are viewable logged out (admin
+can disable); search indexing follows the account's discoverable flag.
 
-## Tech Stack
+**Moderation and admin.** Reports, role-based access control with custom roles, IP and email
+domain blocks, content filters, audit log. Staff removals of posts, groups and pages are recorded
+as takedowns, with owner notification, a 60-day appeal window and restore-on-appeal. The admin
+panel covers users, federation (known instances, delivery queue), settings, theme (light and
+dark palettes), announcements, site pages, and encrypted database backups.
 
-| Component | Technology |
-|-----------|-----------|
-| Backend | Elixir / Phoenix |
-| Frontend | SvelteKit (Svelte 5) |
-| Database | PostgreSQL |
-| Cache | Valkey (Redis-compatible) |
-| Search | OpenSearch |
-| Message Broker | NATS JetStream |
-| Media Processing | libvips (images), ffmpeg (video) |
-| WAF | Caddy + Coraza |
-| Email | Swoosh (SMTP + Resend) |
-| Mobile (planned) | Flutter |
+**Data.** Account export, follow/block/mute import, account deletion. Mix tasks import users,
+posts and follows from a Pleroma database. Mastodon data import is not implemented.
 
-## Quick Start
+**Monetization (optional, off unless configured).** Tiers that raise per-account limits,
+verification badges, donations, and paid profile promotion, through Stripe, PayPal or BTCPay.
+An ads module exists on the backend with no frontend UI.
 
-### Prerequisites
-- Elixir 1.18+ / Erlang/OTP 28+
-- Node.js 22+
-- Docker & Docker Compose
-- PostgreSQL 17 (via Docker)
+**Interface.** Web push, installable PWA, dark mode, 14 locales with RTL support (English is
+complete; the rest are partial and fall back to English).
 
-### 1. Clone and setup
+## Stack
+
+| Part | Technology |
+|------|------------|
+| Backend | Elixir 1.18 / OTP 28, Phoenix (JSON API only) |
+| Frontend | SvelteKit 2, Svelte 5 |
+| Database | PostgreSQL 17 |
+| Cache | Valkey 8 |
+| Events | NATS JetStream |
+| Search | PostgreSQL full-text by default; OpenSearch or Meilisearch optional |
+| Media | Local disk or S3-compatible storage; libvips, ffmpeg |
+| Edge | Caddy with Coraza WAF (OWASP CRS), CrowdSec |
+| Email | SMTP or Resend |
+
+## Development
+
+Requires Elixir 1.18+, Node.js 22+ and Docker.
 
 ```bash
-git clone git@github.com:qfiber/hybridsocial.git
-cd hybridsocial
-```
+git clone https://github.com/qfiber/hybridsocial.git && cd hybridsocial
+docker compose up -d                 # PostgreSQL, Valkey, NATS, OpenSearch
 
-### 2. Start services
-
-```bash
-docker compose up -d
-```
-
-This starts PostgreSQL, Valkey, NATS, and OpenSearch.
-
-### 3. Setup backend
-
-```bash
 cd backend
-mix deps.get
-mix ecto.setup      # Creates DB, runs migrations, seeds default settings
-mix phx.server      # Starts at http://localhost:4000
+mix deps.get && mix ecto.setup       # create, migrate, seed default settings
+mix phx.server                       # http://localhost:4000
+
+cd ../frontend
+npm ci
+VITE_API_URL=http://localhost:4000 npm run dev   # http://localhost:5173
 ```
 
-### 4. Setup frontend
+Register in the UI, then make the account the instance owner:
 
 ```bash
-cd frontend
-npm install
-VITE_API_URL=http://localhost:4000 npm run dev  # Starts at http://localhost:5173
-```
-
-### 5. Create first admin
-
-```bash
-# Register via the UI at http://localhost:5173/register
-# Then make yourself admin:
 cd backend
 mix run -e '
-  alias Hybridsocial.{Repo, Accounts.Identity, Auth.RBAC}
   import Ecto.Query
-  identity = Identity |> where(handle: "your_handle") |> Repo.one!()
-  RBAC.assign_role(identity.id, "owner", identity.id)
-  IO.puts("Done - you are now owner")
+  alias Hybridsocial.{Repo, Accounts.Identity, Auth.RBAC}
+  id = Identity |> where(handle: "your_handle") |> Repo.one!()
+  RBAC.assign_role(id.id, "owner", id.id)
 '
 ```
 
-## Project Structure
-
-```
-hybridsocial/
-├── backend/              # Elixir/Phoenix API (164 source files, 1000+ tests)
-│   ├── lib/
-│   │   ├── hybridsocial/           # Business logic contexts
-│   │   │   ├── accounts/           # Identity, users, organizations
-│   │   │   ├── auth/               # JWT, OAuth2, RBAC, 2FA, PoW
-│   │   │   ├── social/             # Posts, reactions, follows, groups
-│   │   │   ├── messaging/          # DMs, conversations
-│   │   │   ├── federation/         # ActivityPub, WebFinger, HTTP signatures
-│   │   │   ├── feeds/              # Timelines, algorithmic ranking
-│   │   │   ├── search/             # OpenSearch, PostgreSQL full-text
-│   │   │   ├── media/              # Upload, validation, S3 storage
-│   │   │   ├── moderation/         # Reports, audit log, content filters
-│   │   │   ├── notifications/      # In-app, push, email digests
-│   │   │   ├── content/            # Sanitizer, link previews, custom emoji
-│   │   │   ├── premium/            # Verification, subscriptions
-│   │   │   └── admin/              # Backups, announcements
-│   │   └── hybridsocial_web/       # API controllers, plugs, router
-│   ├── priv/repo/migrations/       # 25 database migrations
-│   └── test/                       # 1000+ tests
-├── frontend/             # SvelteKit web app (120 files, 43 pages)
-│   └── src/
-│       ├── lib/
-│       │   ├── api/                # Typed API client
-│       │   ├── components/         # 41 reusable components
-│       │   ├── stores/             # Auth, theme, notifications
-│       │   └── utils/              # i18n, RTL, time formatting
-│       ├── routes/                 # 43 pages
-│       └── locales/                # i18n translation files
-├── docs/                 # Specifications
-│   └── SPEC.md           # Full implementation specification
-├── docker-compose.yml    # Development services
-└── .github/workflows/    # CI/CD pipeline
-```
-
-## API
-
-The backend exposes 100+ REST API endpoints. Key groups:
-
-| Group | Endpoints |
-|-------|-----------|
-| Auth | `/api/v1/auth/*` — register, login, 2FA, password reset |
-| Accounts | `/api/v1/accounts/*` — profiles, follow, block, mute |
-| Statuses | `/api/v1/statuses/*` — posts, reactions, boosts |
-| Timelines | `/api/v1/timelines/*` — home, public, hashtag, list, group |
-| Conversations | `/api/v1/conversations/*` — DMs |
-| Groups | `/api/v1/groups/*` — communities |
-| Notifications | `/api/v1/notifications/*` |
-| Search | `/api/v1/search` |
-| Admin | `/api/v1/admin/*` — moderation, settings, federation |
-| Federation | `/.well-known/webfinger`, `/actors/*`, `/inbox` |
-
-## Testing
-
-```bash
-cd backend
-mix test              # Run all 1000+ tests
-mix test --only unit  # Unit tests only
-mix test --cover      # With coverage report
-```
+Before opening a PR: `mix precommit` in `backend/` (compile with warnings as errors, format,
+tests), and `npm run check` plus `node scripts/check-i18n.mjs` in `frontend/`. CI also runs
+`credo --strict`, `sobelow` and `deps.audit`. The backend has about 2,200 tests; the frontend has
+no unit tests, only type and a11y checks.
 
 ## Deployment
 
-### Single Server (Docker Compose)
+CI publishes `ghcr.io/qfiber/hybridsocial-{backend,frontend,caddy}` images on every push to
+`main`, tagged by commit SHA and `latest`. A server needs only `docker-compose-production.yml`,
+the `caddy-conf/` and `crowdsec/` config, and a `.env`:
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d
+# .env: IMAGE_TAG=<commit sha>, plus the variables below
+docker compose -f docker-compose-production.yml pull
+docker compose -f docker-compose-production.yml run --rm backend-migrate   # migrations don't run at boot
+docker compose -f docker-compose-production.yml up -d
 ```
 
-### Host tuning (HTTP/3 / QUIC)
+Roll back by setting an older `IMAGE_TAG` and repeating. Multiple backend nodes can cluster via
+`DNS_CLUSTER_QUERY`; media must then be on S3.
 
-Caddy serves traffic over HTTP/3, and the `quic-go` library wants ~7 MiB of kernel UDP buffer per socket. Linux defaults to ~208 KiB, which causes packet drops under media load and tanks throughput — small images can take 30+ s to load even though the backend itself is fast. Bump the buffers on the **host** (containers share the host kernel):
+Main environment variables: `DATABASE_URL`, `SECRET_KEY_BASE`, `PHX_HOST`, `FRONTEND_URL`,
+`VALKEY_URL`, `NATS_URL`, `DATA_ENCRYPTION_KEY` and `MESSAGE_ENCRYPTION_KEY` (back these up;
+encrypted data is unrecoverable without them), `S3_*`, `SMTP_*` or `RESEND_API_KEY`,
+`SEARCH_BACKEND`/`OPENSEARCH_URL`.
+
+Caddy serves HTTP/3, which needs larger UDP buffers than Linux defaults. On the host:
 
 ```bash
-sudo tee /etc/sysctl.d/99-quic-buffers.conf > /dev/null <<EOF
-net.core.rmem_max=7500000
-net.core.wmem_max=7500000
-EOF
+printf 'net.core.rmem_max=7500000\nnet.core.wmem_max=7500000\n' | sudo tee /etc/sysctl.d/99-quic-buffers.conf
 sudo sysctl --system
-sudo docker restart <caddy-container>
 ```
 
-Verify in Caddy's logs that the warning is gone:
+## Docs
 
-```bash
-docker logs <caddy-container> 2>&1 | grep -i "buffer size"
-```
-
-If you still see `failed to sufficiently increase receive buffer size`, the sysctl didn't take. See the [quic-go UDP buffer guide](https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes) for platform-specific notes.
-
-### Cluster
-
-HybridSocial scales horizontally via BEAM clustering:
-1. Migrate media to S3
-2. Add app server nodes with shared `RELEASE_COOKIE`
-3. `libcluster` handles automatic node discovery
-4. Phoenix PubSub distributes WebSocket/SSE connections across nodes
-
-See [docs/SPEC.md](docs/SPEC.md) for the full clustering guide.
-
-## Configuration
-
-All settings are database-backed and editable at runtime via the admin panel. Environment variables are only used for infrastructure:
-
-| Variable | Description |
-|----------|-------------|
-| `DATABASE_URL` | PostgreSQL connection string |
-| `SECRET_KEY_BASE` | Phoenix secret (generate with `mix phx.gen.secret`) |
-| `VALKEY_URL` | Valkey/Redis connection |
-| `NATS_URL` | NATS JetStream connection |
-| `OPENSEARCH_URL` | OpenSearch connection |
-| `S3_*` | S3-compatible storage credentials |
-| `SMTP_*` or `RESEND_API_KEY` | Email provider |
-| `PHX_HOST` | Production hostname |
-| `FRONTEND_URL` | Frontend origin for CORS |
-
-## Contributing
-
-HybridSocial is open source under the AGPL v3 license. Contributions are welcome.
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Run tests (`mix test`)
-4. Commit your changes
-5. Push to the branch
-6. Open a Pull Request
+- [docs/SPEC.md](docs/SPEC.md): product and architecture spec (partly aspirational; the code wins)
+- [CLAUDE.md](CLAUDE.md): working notes on architecture and conventions
+- [CHANGELOG.md](CHANGELOG.md)
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE) — you can use, modify, and distribute this software, but any modifications must be published under the same license, even when running as a network service.
-
-## Acknowledgments
-
-Built with Elixir, Phoenix, SvelteKit, and the ActivityPub protocol.
+[AGPL v3](LICENSE). If you run a modified version as a network service, you must publish the
+modified source.
