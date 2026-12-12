@@ -1,0 +1,16 @@
+# Never count successful media proxy loads toward a ban.
+#
+# /proxy/media/<signature>/<url> has no file extension, so CrowdSec counts every
+# image as a page. A client scrolling a timeline (Tuba, 2026-12-12) loads more
+# than http-crawl-non_statics allows and its IP is banned from the whole site.
+#
+# Only successful reads: failed requests (probing /proxy/) still count.
+#
+# Mounted as a single file (docker-compose-production.yml): after editing,
+# RECREATE hs_crowdsec, a reload keeps the old inode (#186).
+name: hybridsocial/media-proxy-whitelist
+description: "Do not ban clients for loading proxied media"
+whitelist:
+  reason: "successful media proxy read"
+  expression:
+    - evt.Meta.http_verb in ['GET', 'HEAD'] && evt.Meta.http_path startsWith '/proxy/' && evt.Meta.http_status in ['200', '206', '304']
