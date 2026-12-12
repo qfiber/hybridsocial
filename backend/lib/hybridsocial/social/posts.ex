@@ -1031,6 +1031,9 @@ defmodule Hybridsocial.Social.Posts do
 
   # --- Post queries ---
 
+  @doc "The post carrying this ActivityPub object id, deleted or not."
+  def get_post_by_ap_id(ap_id), do: Repo.get_by(Post, ap_id: ap_id)
+
   def get_post(id) do
     Post
     |> where([p], is_nil(p.deleted_at))

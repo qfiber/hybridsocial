@@ -22,14 +22,27 @@ defmodule HybridsocialWeb.Federation.PostObjectController do
 
   @public_visibilities ~w(public unlisted)
 
-  def show(conn, %{"id" => id}) do
+  def show(conn, %{"id" => id}), do: respond(conn, id, nil)
+
+  # A peer rejects a document whose id is not the URL it asked for, so these
+  # are served under their own `ap_id` rather than `/posts/:id`.
+  def legacy(conn, %{"id" => object_id}) do
+    ap_id = "#{HybridsocialWeb.Endpoint.url()}/objects/#{object_id}"
+
+    case Posts.get_post_by_ap_id(ap_id) do
+      nil -> not_found(conn)
+      post -> respond(conn, post.id, ap_id)
+    end
+  end
+
+  defp respond(conn, id, object_id) do
     # Browsers that follow a federated "View original" link don't ask
     # for AP — they ask for `text/html`. Without a redirect they used
     # to receive the raw JSON-LD document. Serve AP only when the
     # client actually asked for it; otherwise bounce them to the
     # SvelteKit page (`/post/:id`, singular).
     if wants_activity_pub?(conn) do
-      serve_activity_pub(conn, id)
+      serve_activity_pub(conn, id, object_id)
     else
       conn
       |> Phoenix.Controller.redirect(to: "/post/#{id}")
@@ -43,10 +56,11 @@ defmodule HybridsocialWeb.Federation.PostObjectController do
   # header is only pattern-matched, never echoed into the response, so no
   # user input reaches the content-type header. (The annotation belongs on
   # THIS function — put_resp_content_type is called here, not in show/2.)
-  defp serve_activity_pub(conn, id) do
+  defp serve_activity_pub(conn, id, object_id) do
     with post when not is_nil(post) <- Posts.get_post_with_context(id),
          true <- public?(post) do
       note = ActivityBuilder.build_note(post)
+      note = if object_id, do: %{note | "id" => object_id}, else: note
 
       # `build_note/1` is reused across Create/Update/outbox, which
       # only attach @context at the WRAPPER level. When we serve the
@@ -65,11 +79,14 @@ defmodule HybridsocialWeb.Federation.PostObjectController do
       |> put_resp_content_type(negotiated_content_type(conn))
       |> json(note_with_context)
     else
-      _ ->
-        conn
-        |> put_status(:not_found)
-        |> json(%{error: "post.not_found"})
+      _ -> not_found(conn)
     end
+  end
+
+  defp not_found(conn) do
+    conn
+    |> put_status(:not_found)
+    |> json(%{error: "post.not_found"})
   end
 
   defp wants_activity_pub?(conn) do

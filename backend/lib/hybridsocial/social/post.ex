@@ -143,7 +143,9 @@ defmodule Hybridsocial.Social.Post do
     post
     |> cast(attrs, [:content, :content_html, :spoiler_text, :sensitive, :language])
     |> normalize_content()
-    |> validate_edit_window(post)
+    # The edit window is our rule for our authors; a remote edit already
+    # happened at its origin.
+    |> then(&if(opts[:remote], do: &1, else: validate_edit_window(&1, post)))
     |> validate_content_for_type(Keyword.get(opts, :has_media, false))
     |> validate_length(:content, max: char_limit)
     |> validate_length(:spoiler_text, max: 500)

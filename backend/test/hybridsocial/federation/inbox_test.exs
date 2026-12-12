@@ -658,6 +658,63 @@ defmodule Hybridsocial.Federation.InboxTest do
     end
   end
 
+  describe "process/1 - interoperability" do
+    @public "https://www.w3.org/ns/activitystreams#Public"
+
+    defp note_activity(type, remote, note) do
+      %{
+        "id" => "#{note["id"]}/#{type}",
+        "type" => type,
+        "actor" => remote.ap_actor_url,
+        "to" => @public,
+        "object" =>
+          Map.merge(
+            %{
+              "type" => "Note",
+              "attributedTo" => remote.ap_actor_url,
+              "to" => @public,
+              "published" => DateTime.to_iso8601(DateTime.utc_now())
+            },
+            note
+          )
+      }
+    end
+
+    test "accepts a single string as `to`, and an ISO 8601 media duration" do
+      remote = create_remote_identity("https://remote.example/users/ida", "ida_remote")
+
+      attachment = %{
+        "type" => "Video",
+        "mediaType" => "video/mp4",
+        "url" => "https://remote.example/v.mp4",
+        "duration" => "PT1M30S"
+      }
+
+      note = %{
+        "id" => "https://remote.example/n/1",
+        "content" => "hi",
+        "attachment" => attachment
+      }
+
+      assert {:ok, post} = Inbox.process(note_activity("Create", remote, note))
+      assert post.visibility == "public"
+      assert Repo.get_by!(Hybridsocial.Media.MediaFile, post_id: post.id).duration == 90.0
+    end
+
+    test "applies a remote edit after our own edit window has closed" do
+      remote = create_remote_identity("https://remote.example/users/jon", "jon_remote")
+      note = %{"id" => "https://remote.example/n/2", "content" => "before"}
+      assert {:ok, post} = Inbox.process(note_activity("Create", remote, note))
+
+      past = DateTime.add(DateTime.utc_now(), -3600)
+      Repo.update!(Ecto.Changeset.change(post, edit_expires_at: past))
+
+      edit = %{note | "content" => "after"}
+      assert {:ok, updated} = Inbox.process(note_activity("Update", remote, edit))
+      assert updated.content == "after"
+    end
+  end
+
   describe "process/1 - Block" do
     test "creates a block relationship" do
       local = create_local_identity("block_target")

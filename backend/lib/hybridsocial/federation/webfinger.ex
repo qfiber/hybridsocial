@@ -4,6 +4,8 @@ defmodule Hybridsocial.Federation.WebFinger do
   """
 
   alias Hybridsocial.Accounts
+  alias Hybridsocial.Accounts.Identity
+  alias Hybridsocial.Repo
 
   @doc """
   Returns the WebFinger JRD representation for a local identity.
@@ -118,6 +120,9 @@ defmodule Hybridsocial.Federation.WebFinger do
           true -> resolve_local_handle(handle)
         end
 
+      {:error, :not_found} = error ->
+        error
+
       :error ->
         {:error, :invalid_resource}
     end
@@ -152,6 +157,15 @@ defmodule Hybridsocial.Federation.WebFinger do
     case Accounts.get_identity_by_handle(handle) do
       nil -> {:error, :not_found}
       identity -> {:ok, identity}
+    end
+  end
+
+  # Friendica (and others) look an account up by its actor URL. Answering 400
+  # got such a peer banned by CrowdSec for probing.
+  defp parse_resource("http" <> _ = url) do
+    case Repo.get_by(Identity, ap_actor_url: url, is_local: true) do
+      %Identity{handle: handle} -> {:ok, handle, HybridsocialWeb.Endpoint.host()}
+      nil -> {:error, :not_found}
     end
   end
 
