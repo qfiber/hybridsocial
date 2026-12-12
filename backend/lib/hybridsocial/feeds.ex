@@ -299,15 +299,24 @@ defmodule Hybridsocial.Feeds do
 
   defp fetch_hashtag_timeline(hashtag, opts) do
     limit = parse_limit(opts)
-    tag_pattern = "%##{hashtag}%"
     viewer_id = Keyword.get(opts, :viewer_id)
+
+    # The indexed join table, not a content scan: ILIKE read every post for each
+    # prewarmed tag, and matched `#linuxmint` under `#linux`.
+    tagged_post_ids =
+      from(ph in "post_hashtags",
+        join: h in Hybridsocial.Social.Hashtag,
+        on: h.id == ph.hashtag_id,
+        where: h.name == ^String.downcase(hashtag),
+        select: ph.post_id
+      )
 
     query =
       Post
       |> where([p], p.visibility == "public")
       |> where([p], is_nil(p.deleted_at))
       |> exclude_unpublished()
-      |> where([p], ilike(p.content, ^tag_pattern))
+      |> where([p], p.id in subquery(tagged_post_ids))
       |> apply_cursor_filters(opts)
       |> Visibility.apply_suspension_filter()
       |> Visibility.apply_silence_filter()

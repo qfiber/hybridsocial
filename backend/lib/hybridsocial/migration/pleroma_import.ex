@@ -252,6 +252,7 @@ defmodule Hybridsocial.Migration.PleromaImport do
       |> case do
         {:ok, post} ->
           persist_attachments(note, post, author_id)
+          Posts.link_hashtags(post, Posts.extract_hashtags(post.content))
           {:ok, post}
 
         {:error, cs} ->
