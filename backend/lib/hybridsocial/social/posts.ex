@@ -791,7 +791,7 @@ defmodule Hybridsocial.Social.Posts do
       |> Repo.transaction()
       |> case do
         {:ok, %{post: post}} ->
-          if post.content, do: extract_and_link_hashtags(post)
+          sync_hashtags(post, extract_hashtags(post.content))
 
           # Reconcile media attachments if the editor supplied a
           # media_ids list. Sticking to "supplied → reconcile, absent
@@ -2281,6 +2281,26 @@ defmodule Hybridsocial.Social.Posts do
       {:ok, hashtag} = upsert_hashtag(name, display)
       link_post_hashtag(post.id, hashtag.id)
     end)
+  end
+
+  @doc """
+  Makes an edited post's hashtag links match `pairs`: drops the tags that were
+  removed and links the new ones, without recounting the ones it already had.
+  """
+  def sync_hashtags(%Post{id: id} = post, pairs) do
+    names = Enum.map(pairs, &elem(&1, 0))
+    {:ok, post_uuid} = Ecto.UUID.dump(id)
+
+    links =
+      from(ph in "post_hashtags",
+        join: h in Hashtag,
+        on: h.id == ph.hashtag_id,
+        where: ph.post_id == ^post_uuid
+      )
+
+    linked = Repo.all(from([_ph, h] in links, select: h.name))
+    Repo.delete_all(from([_ph, h] in links, where: h.name not in ^names))
+    link_hashtags(post, Enum.reject(pairs, fn {name, _} -> name in linked end))
   end
 
   # First-writer-wins for display casing. The `set:` clause only

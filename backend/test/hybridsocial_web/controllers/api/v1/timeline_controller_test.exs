@@ -36,7 +36,10 @@ defmodule HybridsocialWeb.Api.V1.TimelineControllerTest do
     |> Ecto.Changeset.put_change(:published_at, Map.get(attrs, :published_at, now))
     |> Ecto.Changeset.put_change(:last_activity_at, Map.get(attrs, :last_activity_at, now))
     |> Repo.insert!()
+    |> tap(&Hybridsocial.Social.Posts.sync_hashtags(&1, hashtags(&1)))
   end
+
+  defp hashtags(post), do: Hybridsocial.Social.Posts.extract_hashtags(post.content)
 
   defp create_follow(follower, followee) do
     %Follow{}

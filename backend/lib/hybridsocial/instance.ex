@@ -3,6 +3,7 @@ defmodule Hybridsocial.Instance do
   import Ecto.Query
   alias Hybridsocial.Repo
   alias Hybridsocial.Config
+  alias Hybridsocial.Cache
 
   @doc """
   The release version (CalVer `YYYY.MM.N`), read from mix.exs via the
@@ -402,7 +403,21 @@ defmodule Hybridsocial.Instance do
   # posts tables also hold every remote account and post this server has
   # seen, so counting them unfiltered reported the federation cache as local
   # users/posts (tens of thousands of "users" with a few dozen active).
-  defp user_count do
+  # Counting scans `posts`, and every server-rendered page asks for these.
+  @counts_ttl_seconds 300
+
+  defp cached_count(key, count) do
+    case Cache.get(key) do
+      nil -> tap(count.(), &Cache.set(key, &1, @counts_ttl_seconds))
+      cached -> cached
+    end
+  end
+
+  defp user_count, do: cached_count("instance:user_count", &count_users/0)
+  defp post_count, do: cached_count("instance:post_count", &count_posts/0)
+  defp domain_count, do: cached_count("instance:domain_count", &count_domains/0)
+
+  defp count_users do
     from(i in "identities",
       where: i.type == "user" and i.is_local == true and is_nil(i.deleted_at),
       select: count(i.id)
@@ -410,7 +425,7 @@ defmodule Hybridsocial.Instance do
     |> Repo.one() || 0
   end
 
-  defp post_count do
+  defp count_posts do
     from(p in "posts",
       join: i in "identities",
       on: i.id == p.identity_id,
@@ -422,7 +437,7 @@ defmodule Hybridsocial.Instance do
 
   # Peers known to this server: distinct hosts of the remote accounts it has
   # seen. (The legacy `remote_actors` table is no longer written, so it read 0.)
-  defp domain_count do
+  defp count_domains do
     from(i in "identities",
       where: i.is_local == false and not is_nil(i.ap_actor_url),
       select:

@@ -36,7 +36,7 @@ defmodule Hybridsocial.InstanceTest do
       set: [is_local: false, ap_actor_url: "https://Remote.Example:443/users/stats_remote"]
     )
 
-    before = Instance.stats()
+    before = fresh_stats()
 
     for identity <- [local, remote] do
       %Hybridsocial.Social.Post{}
@@ -48,7 +48,9 @@ defmodule Hybridsocial.InstanceTest do
       |> Hybridsocial.Repo.insert!()
     end
 
-    stats = Instance.stats()
+    # Counts are cached, so the new posts only show once the cache is cleared.
+    assert Instance.stats() == before
+    stats = fresh_stats()
     # Only the local post is counted.
     assert stats.status_count == before.status_count + 1
 
@@ -75,5 +77,13 @@ defmodule Hybridsocial.InstanceTest do
     assert Hybridsocial.Instance.user_agent("MediaProxy") =~ ~r{^HybridSocial MediaProxy/}
     # Other HybridSocial instances detect previews by the "hybridsocial" substring.
     assert String.downcase(Hybridsocial.Instance.user_agent("LinkPreview")) =~ "hybridsocial"
+  end
+
+  defp fresh_stats do
+    for key <- ~w(user_count post_count domain_count) do
+      Hybridsocial.Cache.delete("instance:" <> key)
+    end
+
+    Instance.stats()
   end
 end

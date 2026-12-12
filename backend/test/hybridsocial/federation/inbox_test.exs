@@ -626,6 +626,36 @@ defmodule Hybridsocial.Federation.InboxTest do
       assert {:ok, updated} = Inbox.process(activity)
       assert updated.display_name == "Mike Updated"
     end
+
+    test "an edited remote post moves to its new hashtag timeline" do
+      remote = create_remote_identity("https://remote.example/users/tess", "tess_remote")
+      note_id = "https://remote.example/objects/tagged-1"
+
+      activity = fn type, body ->
+        %{
+          "@context" => "https://www.w3.org/ns/activitystreams",
+          "id" => "https://remote.example/activities/#{type}-tagged-1",
+          "type" => type,
+          "actor" => remote.ap_actor_url,
+          "to" => ["https://www.w3.org/ns/activitystreams#Public"],
+          "object" => %{
+            "id" => note_id,
+            "type" => "Note",
+            "attributedTo" => remote.ap_actor_url,
+            "to" => ["https://www.w3.org/ns/activitystreams#Public"],
+            "published" => DateTime.to_iso8601(DateTime.utc_now()),
+            "content" => body
+          }
+        }
+      end
+
+      assert {:ok, _} = Inbox.process(activity.("Create", "<p>about #before</p>"))
+      assert [%{ap_id: ^note_id}] = Hybridsocial.Feeds.hashtag_timeline("before")
+
+      assert {:ok, _} = Inbox.process(activity.("Update", "<p>about #after</p>"))
+      assert Hybridsocial.Feeds.hashtag_timeline("before") == []
+      assert [%{ap_id: ^note_id}] = Hybridsocial.Feeds.hashtag_timeline("after")
+    end
   end
 
   describe "process/1 - Block" do

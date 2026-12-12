@@ -19,6 +19,8 @@ defmodule Hybridsocial.FeedsTest do
   # Helpers
   # ---------------------------------------------------------------------------
 
+  defp hashtags(post), do: Hybridsocial.Social.Posts.extract_hashtags(post.content)
+
   defp create_post(identity, attrs \\ %{}) do
     defaults = %{
       identity_id: identity.id,
@@ -40,6 +42,7 @@ defmodule Hybridsocial.FeedsTest do
     |> Ecto.Changeset.put_change(:published_at, Map.get(attrs, :published_at, now))
     |> Ecto.Changeset.put_change(:last_activity_at, Map.get(attrs, :last_activity_at, now))
     |> Repo.insert!()
+    |> tap(&Hybridsocial.Social.Posts.sync_hashtags(&1, hashtags(&1)))
   end
 
   defp create_follow(follower, followee, status \\ :accepted) do
@@ -408,6 +411,21 @@ defmodule Hybridsocial.FeedsTest do
 
       assert tagged.id in ids
       refute _untagged.id in ids
+    end
+
+    test "matches the whole tag in any casing, and follows edits" do
+      alice = create_user("alice_tag3", "alice_tag3@example.com")
+      post = create_post(alice, %{content: "Try #Linux"})
+      longer = create_post(alice, %{content: "Try #linuxmint"})
+
+      assert Enum.map(Feeds.hashtag_timeline("LINUX"), & &1.id) == [post.id]
+
+      {:ok, _} =
+        Hybridsocial.Social.Posts.edit_post(post.id, alice.id, %{"content" => "Try #bsd"})
+
+      assert Feeds.hashtag_timeline("linux") == []
+      assert Enum.map(Feeds.hashtag_timeline("bsd"), & &1.id) == [post.id]
+      assert Enum.map(Feeds.hashtag_timeline("linuxmint"), & &1.id) == [longer.id]
     end
 
     test "only includes public posts" do
