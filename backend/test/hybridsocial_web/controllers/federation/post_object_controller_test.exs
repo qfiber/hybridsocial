@@ -38,4 +38,21 @@ defmodule HybridsocialWeb.Federation.PostObjectControllerTest do
 
     assert redirected_to(conn) == "/post/#{post.id}"
   end
+
+  test "serves an imported post at its old /objects/ id", %{conn: conn, post: post} do
+    ap_id = HybridsocialWeb.Endpoint.url() <> "/objects/" <> Ecto.UUID.generate()
+    Hybridsocial.Repo.update!(Ecto.Changeset.change(post, ap_id: ap_id))
+    path = URI.parse(ap_id).path
+
+    ap = conn |> put_req_header("accept", "application/activity+json") |> get(path)
+    assert %{"type" => "Note", "id" => ^ap_id} = json_response(ap, 200)
+
+    html = conn |> put_req_header("accept", "text/html") |> get(path)
+    assert redirected_to(html) == "/post/#{post.id}"
+  end
+
+  test "404s an unknown /objects/ id, and serves the instance actor's outbox", %{conn: conn} do
+    assert conn |> get("/objects/nope") |> json_response(404)
+    assert %{"totalItems" => 0} = conn |> get("/actor/outbox") |> json_response(200)
+  end
 end

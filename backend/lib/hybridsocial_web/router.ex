@@ -1222,6 +1222,7 @@ defmodule HybridsocialWeb.Router do
     pipe_through :federation
 
     get "/actor", InstanceActorController, :show
+    get "/actor/outbox", InstanceActorController, :outbox
   end
 
   scope "/actors", HybridsocialWeb.Federation do
@@ -1266,6 +1267,9 @@ defmodule HybridsocialWeb.Router do
     # hydrate the post, and uses it to walk reply chains — without
     # it, federated replies stop at depth 1.
     get "/posts/:id", PostObjectController, :show
+
+    # Object ids of posts imported from the retired Pleroma instance.
+    get "/objects/:id", PostObjectController, :legacy
 
     # DM note object. 404s for public GETs so DM contents aren't
     # publicly resolvable; the URL exists only as a stable opaque

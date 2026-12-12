@@ -41,6 +41,17 @@ defmodule HybridsocialWeb.Federation.WebfingerControllerTest do
       assert Enum.any?(body["links"], &(&1["rel"] == "self" and &1["href"] == actor))
     end
 
+    test "resolves a local user by actor URL", %{conn: conn, identity: identity} do
+      url = identity.ap_actor_url
+      body = json_response(get(conn, "/.well-known/webfinger", %{"resource" => url}), 200)
+      assert body["subject"] == "acct:testwebfinger@#{HybridsocialWeb.Endpoint.host()}"
+    end
+
+    test "404s an unknown URL", %{conn: conn} do
+      url = HybridsocialWeb.Endpoint.url() <> "/users/nobody"
+      assert json_response(get(conn, "/.well-known/webfinger", %{"resource" => url}), 404)
+    end
+
     test "returns JRD for valid local user", %{conn: conn, identity: identity} do
       domain = HybridsocialWeb.Endpoint.host()
       resource = "acct:#{identity.handle}@#{domain}"

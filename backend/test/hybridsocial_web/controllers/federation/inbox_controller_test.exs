@@ -77,7 +77,7 @@ defmodule HybridsocialWeb.Federation.InboxControllerTest do
       assert json_response(conn, 422)["error"] == "Unprocessable activity"
     end
 
-    test "returns 422 for unsupported activity type", %{conn: conn} do
+    test "acknowledges and drops an unsupported activity type", %{conn: conn} do
       local = create_local_identity("inbox_unsupported")
 
       activity = %{
@@ -93,7 +93,7 @@ defmodule HybridsocialWeb.Federation.InboxControllerTest do
         |> put_req_header("content-type", "application/activity+json")
         |> post("/actors/#{local.id}/inbox", activity)
 
-      assert json_response(conn, 422)
+      assert json_response(conn, 202)
     end
 
     # Regression: the controller used to pass the merged `params` to

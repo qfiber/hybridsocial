@@ -30,6 +30,7 @@ defmodule Hybridsocial.Federation.Inbox do
   3. MRF policy pipeline
   """
   def process(%{"type" => type} = activity) do
+    activity = list_recipients(activity)
     Logger.info("Processing #{type} activity: #{activity["id"]}")
 
     with :ok <- run_containment(activity),
@@ -50,6 +51,22 @@ defmodule Hybridsocial.Federation.Inbox do
   def process(_), do: {:error, :invalid_activity}
 
   # --- Pre-processing pipeline ---
+
+  # `to` and `cc` may be a single string; everything downstream expects lists.
+  defp list_recipients(map) do
+    map =
+      Enum.reduce(["to", "cc"], map, fn key, acc ->
+        case acc do
+          %{^key => one} when is_binary(one) -> %{acc | key => [one]}
+          _ -> acc
+        end
+      end)
+
+    case map do
+      %{"object" => %{} = object} -> %{map | "object" => list_recipients(object)}
+      _ -> map
+    end
+  end
 
   defp run_containment(activity) do
     actor = Containment.get_actor(activity)
@@ -717,7 +734,7 @@ defmodule Hybridsocial.Federation.Inbox do
           alt_text: attachment["name"],
           width: attachment["width"],
           height: attachment["height"],
-          duration: attachment["duration"],
+          duration: duration_seconds(attachment["duration"]),
           blurhash: attachment["blurhash"],
           metadata: %{
             "ap_type" => attachment["type"],
@@ -738,6 +755,26 @@ defmodule Hybridsocial.Federation.Inbox do
         end
       end
     end)
+  end
+
+  # ActivityPub durations are ISO 8601 ("PT1M30S"). An unreadable one must not
+  # cost us the attachment.
+  defp duration_seconds("P" <> _ = iso) do
+    case Duration.from_iso8601(iso) do
+      {:ok, d} ->
+        {microseconds, _precision} = d.microsecond
+        d.day * 86_400 + d.hour * 3600 + d.minute * 60 + d.second + microseconds / 1_000_000
+
+      {:error, _} ->
+        nil
+    end
+  end
+
+  defp duration_seconds(other) do
+    case Ecto.Type.cast(:float, other) do
+      {:ok, seconds} -> seconds
+      :error -> nil
+    end
   end
 
   # --- Poll Answer ---
@@ -1515,9 +1552,9 @@ defmodule Hybridsocial.Federation.Inbox do
     case get_post_by_ap_id(ap_id) do
       nil ->
         post_attrs = ActivityMapper.to_post(object)
-        actor_ap_id = object["attributedTo"] || object["actor"]
+        actor_ap_id = author_id(object["attributedTo"] || object["actor"])
 
-        case resolve_or_create_remote_identity(actor_ap_id) do
+        case actor_ap_id && resolve_or_create_remote_identity(actor_ap_id) do
           {:ok, remote_identity} ->
             grandparent_ap_id = post_attrs["parent_ap_id"]
             grandparent_id = resolve_parent_post_id(grandparent_ap_id)
@@ -1553,6 +1590,9 @@ defmodule Hybridsocial.Federation.Inbox do
                 error
             end
 
+          nil ->
+            {:error, :missing_actor}
+
           error ->
             error
         end
@@ -1563,6 +1603,16 @@ defmodule Hybridsocial.Federation.Inbox do
         {:ok, existing_parent, nil}
     end
   end
+
+  # PeerTube sends `attributedTo` as a list: the account and its channel.
+  defp author_id(id) when is_binary(id), do: id
+  defp author_id(%{"id" => id}) when is_binary(id), do: id
+
+  defp author_id([_ | _] = authors) do
+    author_id(Enum.find(authors, hd(authors), &match?(%{"type" => "Person"}, &1)))
+  end
+
+  defp author_id(_), do: nil
 
   defp link_child_to_parent(child_post_id, parent_post) do
     root_id = parent_post.root_id || parent_post.id
@@ -1660,7 +1710,7 @@ defmodule Hybridsocial.Federation.Inbox do
         }
 
         case post
-             |> Post.edit_changeset(attrs, has_media: remote_media?(object))
+             |> Post.edit_changeset(attrs, has_media: remote_media?(object), remote: true)
              |> Repo.update() do
           {:ok, updated_post} = ok ->
             # Mirror the local edit broadcast (Posts.edit_post/4)

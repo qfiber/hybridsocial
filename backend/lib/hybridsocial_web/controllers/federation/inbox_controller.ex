@@ -63,6 +63,18 @@ defmodule HybridsocialWeb.Federation.InboxController do
         |> put_status(202)
         |> json(%{status: "accepted"})
 
+      # Nothing here to apply it to. That is not the sender's fault, so
+      # acknowledge it, and log the type to show what we drop.
+      {:error, reason}
+      when reason in [:unsupported_activity_type, :unsupported_object_type, :post_not_found] ->
+        type = inspect(activity["type"])
+        object_type = inspect(is_map(activity["object"]) && activity["object"]["type"])
+        Logger.info("Inbox ignored #{type} (object #{object_type}): #{reason}")
+
+        conn
+        |> put_status(202)
+        |> json(%{status: "accepted"})
+
       {:error, reason} ->
         Logger.warning("Inbox processing failed: #{inspect(reason)}")
 
