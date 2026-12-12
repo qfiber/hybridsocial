@@ -463,10 +463,12 @@ defmodule Hybridsocial.Federation.Inbox do
   # this linking remote content could never trend, and remote hashtags
   # never accrued a usage_count. Local posts already do this in insert_post.
   defp persist_remote_hashtags(%Post{} = post, ap_object) do
-    ap_tags = ActivityMapper.extract_hashtags(ap_object["tag"])
-    body_tags = Posts.extract_hashtags(post.content)
-    Posts.link_hashtags(post, ap_tags ++ body_tags)
+    Posts.link_hashtags(post, remote_hashtags(post, ap_object))
     :ok
+  end
+
+  defp remote_hashtags(%Post{} = post, ap_object) do
+    ActivityMapper.extract_hashtags(ap_object["tag"]) ++ Posts.extract_hashtags(post.content)
   end
 
   # Serialize a freshly-ingested remote post and push it to the live streams
@@ -1663,6 +1665,8 @@ defmodule Hybridsocial.Federation.Inbox do
              |> Post.edit_changeset(attrs, has_media: remote_media?(object))
              |> Repo.update() do
           {:ok, updated_post} = ok ->
+            Posts.sync_hashtags(updated_post, remote_hashtags(updated_post, object))
+
             # Mirror the local edit broadcast (Posts.edit_post/4)
             # so a local user replying to a remote post also gets
             # the live "edited" indicator when the origin author
