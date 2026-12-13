@@ -47,10 +47,10 @@
 
 # ---------- Main domain ----------
 {$DOMAIN:localhost} {
-	# Behind Cloudflare: CF terminates public TLS and connects to this
-	# origin over HTTPS. Self-signed is fine with CF SSL mode "Full" (CF
-	# doesn't validate the origin cert), so no Let's Encrypt/ACME is needed.
-	tls internal
+	# CADDY_TLS=internal (default): self-signed, for use behind Cloudflare in
+	# SSL mode "Full". CADDY_TLS=<your email>: Caddy obtains and renews
+	# Let's Encrypt certificates itself.
+	tls {$CADDY_TLS:internal}
 
 	# WebSocket streaming — bypass Coraza (response-body scanning
 	# breaks long-lived connections). CrowdSec still applies via
@@ -87,7 +87,7 @@
 		# /actor is the instance actor: the keyId of every signed GET we make.
 		# A secure-mode peer fetches it to verify us; served by the frontend it
 		# returned an HTML page and every signed fetch we made was refused.
-		@api path /api/* /.well-known/* /nodeinfo/* /inbox /actor /actor/outbox /objects/* /users/* /actors/* /activities/* /posts/* /dm/* /oauth/* /media/* /proxy/* /robots.txt /sitemap.xml /sitemap/*
+		@api path /api/* /.well-known/* /nodeinfo/* /inbox /actor /actor/outbox /objects/* /users/* /actors/* /activities/* /posts/* /dm/* /oauth/* /media/* /uploads/* /proxy/* /robots.txt /sitemap.xml /sitemap/*
 		handle @api {
 			reverse_proxy backend:4000
 		}

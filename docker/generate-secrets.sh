@@ -4,6 +4,18 @@
 
 ENV_FILE="${1:-.env}"
 
+# ---- Database + Valkey passwords ----
+# Only filled when empty: the database keeps the password it was first created with.
+for var in DB_PASSWORD VALKEY_PASSWORD; do
+  if grep -q "^${var}=." "$ENV_FILE" 2>/dev/null; then
+    echo "[secrets] ${var} already set in $ENV_FILE, skipping."
+  elif grep -q "^${var}=" "$ENV_FILE" 2>/dev/null; then
+    sed -i "s|^${var}=.*|${var}=$(openssl rand -hex 24)|" "$ENV_FILE"
+  else
+    printf '\n%s=%s\n' "$var" "$(openssl rand -hex 24)" >> "$ENV_FILE"
+  fi
+done
+
 # ---- SECRET_KEY_BASE ----
 if grep -q "^SECRET_KEY_BASE=." "$ENV_FILE" 2>/dev/null && \
    ! grep -q "^SECRET_KEY_BASE=changeme" "$ENV_FILE" 2>/dev/null; then

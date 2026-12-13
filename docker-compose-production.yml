@@ -1,11 +1,6 @@
 # HybridSocial Production Deployment
 # Usage:
-#   1. Copy .env.production.example to .env and fill in your values
-#   2. sh docker/generate-secrets.sh .env   (auto-generates SECRET_KEY_BASE + instance keys)
-#   3. docker compose -f docker-compose-production.yml up -d
-#
-# First-time setup:
-#   docker compose -f docker-compose-production.yml exec backend bin/hybridsocial eval "Hybridsocial.Release.setup()"
+#   See "Install" in README.md.
 
 services:
   # ---- Infrastructure ----
@@ -32,7 +27,7 @@ services:
     image: valkey/valkey:8-alpine
     container_name: hs_valkey
     restart: unless-stopped
-    command: ["valkey-server", "--appendonly", "yes", "--requirepass", "${VALKEY_PASSWORD:-}"]
+    command: ["valkey-server", "--appendonly", "yes", "--requirepass", "${VALKEY_PASSWORD:?Run 'sh docker/generate-secrets.sh .env' first}"]
     volumes:
       - valkeydata:/data
     healthcheck:
@@ -159,11 +154,12 @@ services:
       POOL_SIZE: ${POOL_SIZE:-10}
       UPLOADS_DIR: /app/uploads
       # Email — Resend API (preferred) is checked first, then SMTP.
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      # No value on purpose: passed through from .env only when defined there.
+      RESEND_API_KEY:
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_PASS: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-noreply@${DOMAIN}}
       # Media domain — separate origin for user uploads (security)
       MEDIA_HOST: ${MEDIA_HOST:-}
@@ -258,6 +254,7 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
       MEDIA_DOMAIN: ${MEDIA_DOMAIN:-}
+      CADDY_TLS: ${CADDY_TLS:-internal}
       CROWDSEC_BOUNCER_CADDY_KEY: ${CROWDSEC_BOUNCER_CADDY_KEY:?Run 'sh docker/generate-secrets.sh .env' first}
     # The default CMD points at /etc/caddy/Caddyfile; our config lives in the
     # mounted directory instead (see the volumes note below).

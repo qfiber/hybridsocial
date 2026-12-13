@@ -1,5 +1,9 @@
 import Config
 
+# Compose passes unset variables through as "", which `if System.get_env(..)` treats
+# as set (an empty RESEND_API_KEY silently disabled SMTP).
+for {name, ""} <- System.get_env(), do: System.delete_env(name)
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration
@@ -159,7 +163,17 @@ if config_env() == :prod do
         port: String.to_integer(System.get_env("SMTP_PORT", "587")),
         username: System.get_env("SMTP_USER"),
         password: System.get_env("SMTP_PASS"),
-        tls: :always
+        tls: :always,
+        # Without CA certs OTP refuses the STARTTLS handshake (:tls_failed).
+        tls_options: [
+          verify: :verify_peer,
+          cacerts: :public_key.cacerts_get(),
+          server_name_indication: String.to_charlist(smtp_host),
+          depth: 4,
+          customize_hostname_check: [
+            match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
+          ]
+        ]
     end
   end
 
