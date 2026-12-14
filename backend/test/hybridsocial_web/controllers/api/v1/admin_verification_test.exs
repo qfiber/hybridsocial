@@ -4,6 +4,7 @@ defmodule HybridsocialWeb.Api.V1.AdminVerificationTest do
 
   alias Hybridsocial.Accounts.Identity
   alias Hybridsocial.Moderation
+  alias Hybridsocial.Notifications.Notification
   alias Hybridsocial.Premium
   alias Hybridsocial.Repo
 
@@ -62,6 +63,41 @@ defmodule HybridsocialWeb.Api.V1.AdminVerificationTest do
                admin_conn
                |> post("/api/v1/admin/verifications/#{request.id}/approve")
                |> json_response(409)
+    end
+  end
+
+  # #346: the applicant hears the outcome in-app and by email. The email goes
+  # out from a background task, so wait for it rather than assert_email_sent.
+  describe "telling the applicant" do
+    test "an approval notifies and emails them", %{admin_conn: admin_conn, user: user} do
+      {:ok, request} = Premium.apply_for_verification(user.id, "manual")
+
+      admin_conn
+      |> post("/api/v1/admin/verifications/#{request.id}/approve")
+      |> json_response(200)
+
+      assert Repo.get_by(Notification, recipient_id: user.id, type: "verification_approved")
+      # Match the subject: the fixtures' confirmation emails are in the mailbox too.
+      assert_receive {:email, %{subject: "HybridSocial: your account is verified"}}, 1_000
+    end
+
+    test "a rejection notifies and emails them, with the reason",
+         %{admin_conn: admin_conn, user: user} do
+      {:ok, request} = Premium.apply_for_verification(user.id, "manual")
+
+      admin_conn
+      |> post("/api/v1/admin/verifications/#{request.id}/reject", %{
+        "reason" => "Links <b>broken</b>"
+      })
+      |> json_response(200)
+
+      assert Repo.get_by(Notification, recipient_id: user.id, type: "verification_rejected")
+
+      assert_receive {:email,
+                      %{subject: "HybridSocial: your verification request", html_body: html}},
+                     1_000
+
+      assert html =~ "Links &lt;b&gt;broken&lt;/b&gt;"
     end
   end
 

@@ -307,7 +307,9 @@ export interface Notification {
     | 'group_application'
     | 'page_invite'
     | 'report'
-    | 'admin';
+    | 'admin'
+    | 'verification_approved'
+    | 'verification_rejected';
   created_at: string;
   read: boolean;
   account: Identity;

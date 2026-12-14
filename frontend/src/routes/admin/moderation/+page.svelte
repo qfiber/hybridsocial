@@ -563,6 +563,8 @@
   .report-date-link {
     color: inherit;
     text-decoration: none;
+    /* Keep the date on one line; the auto-layout table widens the column (#340). */
+    white-space: nowrap;
   }
 
   .report-date-link:hover {

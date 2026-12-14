@@ -463,6 +463,8 @@ defmodule Hybridsocial.Notifications do
       "report" -> "New report filed"
       "admin" -> "Admin notification"
       "moderation_takedown" -> "Your content was removed"
+      "verification_approved" -> "Your account is verified"
+      "verification_rejected" -> "Your verification request was declined"
       _ -> "New notification"
     end
   end
@@ -518,6 +520,12 @@ defmodule Hybridsocial.Notifications do
 
       "moderation_takedown" ->
         "A moderator removed your content, open to see why and how to appeal"
+
+      "verification_approved" ->
+        "Staff approved your verification request"
+
+      "verification_rejected" ->
+        "Staff reviewed your verification request and declined it"
 
       _ ->
         "You have a new notification"
