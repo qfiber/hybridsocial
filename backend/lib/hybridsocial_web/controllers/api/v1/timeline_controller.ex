@@ -506,17 +506,7 @@ defmodule HybridsocialWeb.Api.V1.TimelineController do
         PostSerializer.serialize(post, current_identity_id: identity_id)
 
       %{type: :boost, data: boost} ->
-        %{
-          id: boost.id,
-          type: "boost",
-          created_at: boost.inserted_at,
-          account:
-            PostSerializer.serialize_account(
-              boost.identity,
-              Hybridsocial.Badges.instance_badges(boost.identity)
-            ),
-          post: PostSerializer.serialize(boost.post, current_identity_id: identity_id)
-        }
+        PostSerializer.serialize_boost(boost, current_identity_id: identity_id)
     end)
   end
 end

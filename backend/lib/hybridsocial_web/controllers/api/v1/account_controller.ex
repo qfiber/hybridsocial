@@ -197,35 +197,66 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
     # param. The UI only surfaces this filter on own-profile
     # anyway, so this is a defense-in-depth check against API
     # abuse.
-    if only_direct and viewer_id != id do
-      conn |> put_status(:forbidden) |> json(%{error: "direct_tab.forbidden"})
-    else
-      opts = [
-        limit: clamp_limit(params["limit"]),
-        exclude_replies: params["exclude_replies"] == "true",
-        only_media: params["only_media"] == "true",
-        only_direct: only_direct,
-        pinned: params["pinned"] == "true",
-        max_id: params["max_id"],
-        viewer_id: viewer_id,
-        # Reaching this point means the viewer may see the account, so only
-        # staff reviewing a suspended one need its posts left in.
-        include_suspended: staff?(viewer_id)
-      ]
+    cond do
+      only_direct and viewer_id != id ->
+        conn |> put_status(:forbidden) |> json(%{error: "direct_tab.forbidden"})
 
-      posts =
-        Hybridsocial.Social.Posts.posts_by_identity(id, opts)
-        |> then(fn p -> if is_list(p), do: p, else: [] end)
+      params["only_boosts"] == "true" ->
+        boosts_tab(conn, id, viewer_id, params)
 
-      serialized =
-        HybridsocialWeb.Serializers.PostSerializer.serialize_many(posts,
-          current_identity_id: viewer_id
-        )
-
-      conn
-      |> put_status(:ok)
-      |> Compat.json(serialized, :statuses)
+      true ->
+        posts_tab(conn, id, viewer_id, params)
     end
+  end
+
+  # The profile's Boosts tab: boost entries, the same shape Home sends.
+  defp boosts_tab(conn, id, viewer_id, params) do
+    opts = [
+      limit: clamp_limit(params["limit"]),
+      max_id: params["max_id"],
+      viewer_id: viewer_id,
+      include_suspended: staff?(viewer_id)
+    ]
+
+    view = [current_identity_id: viewer_id]
+
+    serialized =
+      id
+      |> Hybridsocial.Social.Posts.boosts_by_identity(opts)
+      |> Enum.map(&HybridsocialWeb.Serializers.PostSerializer.serialize_boost(&1, view))
+
+    conn
+    |> put_status(:ok)
+    |> Compat.json(serialized, :statuses)
+  end
+
+  defp posts_tab(conn, id, viewer_id, params) do
+    opts = [
+      limit: clamp_limit(params["limit"]),
+      exclude_replies: params["exclude_replies"] == "true",
+      only_replies: params["only_replies"] == "true",
+      only_media: params["only_media"] == "true",
+      only_direct: params["only_direct"] == "true",
+      pinned: params["pinned"] == "true",
+      max_id: params["max_id"],
+      viewer_id: viewer_id,
+      # Reaching this point means the viewer may see the account, so only
+      # staff reviewing a suspended one need its posts left in.
+      include_suspended: staff?(viewer_id)
+    ]
+
+    posts =
+      Hybridsocial.Social.Posts.posts_by_identity(id, opts)
+      |> then(fn p -> if is_list(p), do: p, else: [] end)
+
+    serialized =
+      HybridsocialWeb.Serializers.PostSerializer.serialize_many(posts,
+        current_identity_id: viewer_id
+      )
+
+    conn
+    |> put_status(:ok)
+    |> Compat.json(serialized, :statuses)
   end
 
   # --- Social actions ---

@@ -495,6 +495,22 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
 
   # --- Account ---
 
+  @doc """
+  A boost as a feed entry: `type: "boost"`, the booster as `account`
+  and the boosted post as `post`. Home and the profile's Boosts tab
+  both send this shape.
+  """
+  def serialize_boost(boost, opts \\ []) do
+    %{
+      id: boost.id,
+      type: "boost",
+      created_at: boost.inserted_at,
+      account:
+        serialize_account(boost.identity, Hybridsocial.Badges.instance_badges(boost.identity)),
+      post: serialize(boost.post, opts)
+    }
+  end
+
   def serialize_account(nil, _badges), do: nil
 
   def serialize_account(%Hybridsocial.Accounts.Identity{} = identity, badges) do
