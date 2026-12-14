@@ -117,6 +117,8 @@ export function getAccountStatuses(accountId: string, params?: {
   pinned?: boolean;
   cursor?: string;
   exclude_replies?: boolean;
+  only_replies?: boolean;
+  only_boosts?: boolean;
   only_direct?: boolean;
   max_id?: string;
 }): Promise<Post[]> {
@@ -124,6 +126,9 @@ export function getAccountStatuses(accountId: string, params?: {
   if (params?.only_media) query.only_media = 'true';
   if (params?.pinned) query.pinned = 'true';
   if (params?.exclude_replies) query.exclude_replies = 'true';
+  // Replies only / boost entries ({type: 'boost', account, post}) only.
+  if (params?.only_replies) query.only_replies = 'true';
+  if (params?.only_boosts) query.only_boosts = 'true';
   if (params?.only_direct) query.only_direct = 'true';
   if (params?.cursor) query.max_id = params.cursor;
   if (params?.max_id) query.max_id = params.max_id;
