@@ -43,9 +43,13 @@
       only_media?: boolean;
       cursor?: string;
       exclude_replies?: boolean;
+      only_replies?: boolean;
+      only_boosts?: boolean;
       only_direct?: boolean;
     } = {};
     if (activeTab === 'posts') params.exclude_replies = true;
+    if (activeTab === 'replies') params.only_replies = true;
+    if (activeTab === 'boosts') params.only_boosts = true;
     if (activeTab === 'media') params.only_media = true;
     if (activeTab === 'direct') params.only_direct = true;
     if (cursor) params.cursor = cursor;
@@ -102,6 +106,7 @@
       ? [
           { id: 'posts', label: $t('profile.posts') },
           { id: 'replies', label: $t('profile.tab_replies') },
+          { id: 'boosts', label: $t('profile.tab_boosts') },
           { id: 'media', label: $t('profile.tab_media') },
           { id: 'direct', label: $t('profile.tab_direct') },
           { id: 'reactions', label: $t('profile.tab_reactions') },
@@ -109,6 +114,7 @@
       : [
           { id: 'posts', label: $t('profile.posts') },
           { id: 'replies', label: $t('profile.tab_replies') },
+          { id: 'boosts', label: $t('profile.tab_boosts') },
           { id: 'media', label: $t('profile.tab_media') },
         ]
   );
@@ -312,9 +318,11 @@
   function handleNewPost(e: Event) {
     const newPost = (e as CustomEvent<Post>).detail;
     if (!newPost || !isOwnProfile) return;
-    // Skip replies on the main "Posts" tab — they belong under a
-    // reply tab or the parent post page.
+    // Each tab takes only its own kind: no replies on Posts, nothing but
+    // replies on Replies, and a new post is never a boost.
     if (newPost.parent_id && activeTab === 'posts') return;
+    if (!newPost.parent_id && activeTab === 'replies') return;
+    if (activeTab === 'boosts') return;
     feed.prepend(newPost);
   }
 
@@ -500,7 +508,7 @@
 
     <div class="profile-feed-section">
       <Tabs {tabs} bind:active={activeTab}>
-        {#if activeTab === 'posts' || activeTab === 'replies' || activeTab === 'media' || activeTab === 'reactions'}
+        {#if activeTab === 'posts' || activeTab === 'replies' || activeTab === 'boosts' || activeTab === 'media' || activeTab === 'reactions'}
           <FeedList
             restoreKey={`profile:${handle}:${activeTab}`}
             posts={displayPosts}
@@ -513,7 +521,11 @@
                 ? $t('profile.empty_media')
                 : activeTab === 'reactions'
                   ? $t('profile.empty_reactions')
-                  : $t('profile.empty_posts')
+                  : activeTab === 'replies'
+                    ? $t('profile.empty_replies')
+                    : activeTab === 'boosts'
+                      ? $t('profile.empty_boosts')
+                      : $t('profile.empty_posts')
             }
           />
         {/if}

@@ -1750,6 +1750,7 @@ defmodule Hybridsocial.Social.Posts do
     limit = Keyword.get(opts, :limit, @default_page_size)
     max_id = Keyword.get(opts, :max_id)
     exclude_replies = Keyword.get(opts, :exclude_replies, false)
+    only_replies = Keyword.get(opts, :only_replies, false)
     only_media = Keyword.get(opts, :only_media, false)
     only_direct = Keyword.get(opts, :only_direct, false)
     pinned = Keyword.get(opts, :pinned, false)
@@ -1811,6 +1812,7 @@ defmodule Hybridsocial.Social.Posts do
       end
 
     query = if exclude_replies, do: where(query, [p], is_nil(p.parent_id)), else: query
+    query = if only_replies, do: where(query, [p], not is_nil(p.parent_id)), else: query
     query = if only_media, do: where(query, [p], p.post_type == "media"), else: query
 
     # Apply viewer-scoped block/mute/visibility filtering so a user's
@@ -1834,6 +1836,71 @@ defmodule Hybridsocial.Social.Posts do
 
     Repo.all(query) |> Repo.preload([:identity, :quote])
   end
+
+  @doc """
+  The posts `identity_id` boosted, newest boost first, for the profile's
+  Boosts tab. Returns Boost rows with `:identity` and `post: [:identity,
+  :quote]` preloaded; the boosted post passes the same suspension,
+  block, mute and visibility checks as the Posts tab.
+
+  `max_id` may name the boost row, or the boosted post (clients that
+  page by the last post they show), and pages on `(inserted_at, id)`.
+  """
+  def boosts_by_identity(identity_id, opts \\ []) do
+    limit = Keyword.get(opts, :limit, @default_page_size)
+    viewer_id = Keyword.get(opts, :viewer_id)
+
+    query =
+      from p in Post,
+        join: b in Boost,
+        on: b.post_id == p.id,
+        where: b.identity_id == ^identity_id and is_nil(b.deleted_at) and is_nil(p.deleted_at),
+        order_by: [desc: b.inserted_at, desc: b.id],
+        limit: ^limit,
+        select: b
+
+    query =
+      if Keyword.get(opts, :include_suspended, false),
+        do: query,
+        else: Hybridsocial.Feeds.Visibility.apply_suspension_filter(query)
+
+    query =
+      case lookup_boost_cursor(identity_id, Keyword.get(opts, :max_id)) do
+        nil ->
+          query
+
+        {ia, id} ->
+          where(
+            query,
+            [_p, b],
+            fragment("(?, ?) < (?, ?)", b.inserted_at, b.id, ^ia, type(^id, Ecto.UUID))
+          )
+      end
+
+    query
+    |> Hybridsocial.Feeds.Visibility.apply_block_filter(viewer_id)
+    |> Hybridsocial.Feeds.Visibility.apply_mute_filter(viewer_id)
+    |> Hybridsocial.Feeds.Visibility.apply_post_visibility(viewer_id)
+    |> Repo.all()
+    |> Repo.preload([:identity, post: [:identity, :quote]])
+  end
+
+  defp lookup_boost_cursor(identity_id, id) when is_binary(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} ->
+        Repo.one(
+          from b in Boost,
+            where: b.identity_id == ^identity_id and (b.id == ^uuid or b.post_id == ^uuid),
+            select: {b.inserted_at, b.id},
+            limit: 1
+        )
+
+      :error ->
+        nil
+    end
+  end
+
+  defp lookup_boost_cursor(_identity_id, _id), do: nil
 
   defp lookup_published_cursor(nil), do: nil
 
