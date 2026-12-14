@@ -6,6 +6,8 @@
   import { setNotifications, markRead, markAllLocal } from '$lib/stores/notifications.js';
   import { markNotificationRead } from '$lib/api/notifications.js';
   import NotificationItem from '$lib/components/notification/NotificationItem.svelte';
+  import FollowRequestsCard from '$lib/components/notification/FollowRequestsCard.svelte';
+  import { SEGMENTS, groupNotifications, type NotificationGroup, type SegmentId } from '$lib/notifications/group.js';
   import Tabs from '$lib/components/ui/Tabs.svelte';
   import Skeleton from '$lib/components/ui/Skeleton.svelte';
   import InfiniteScroll from '$lib/components/ui/InfiniteScroll.svelte';
@@ -17,32 +19,16 @@
   let loadingMore = $state(false);
   let hasMore = $state(true);
   let cursor: string | null = $state(null);
-  let activeTab = $state('all');
+  let activeTab = $state<SegmentId>('all');
 
   let tabs = $derived([
     { id: 'all', label: $t('notifications.tab_all') },
-    { id: 'mention', label: $t('notifications.tab_mentions') },
-    { id: 'reply', label: $t('notifications.tab_replies') },
-    { id: 'follow', label: $t('notifications.tab_follows') },
-    { id: 'reaction', label: $t('notifications.tab_reactions') },
+    { id: 'mentions', label: $t('notifications.tab_mentions') },
+    { id: 'activity', label: $t('notifications.tab_activity') },
+    { id: 'updates', label: $t('notifications.tab_updates') },
   ]);
 
-  let typeFilter = $derived.by(() => {
-    switch (activeTab) {
-      case 'mention':
-        return ['mention'];
-      case 'reply':
-        return ['reply', 'quote'];
-      case 'follow':
-        return ['follow', 'follow_request'];
-      case 'reaction':
-        // "Reactions" in the UI bucket covers every positive
-        // engagement on your post that isn't a reply/mention.
-        return ['favourite', 'reaction', 'boost'];
-      default:
-        return undefined;
-    }
-  });
+  let sections = $derived(groupNotifications(items));
 
   async function loadNotifications(reset = false) {
     if (reset) {
@@ -55,9 +41,12 @@
     }
 
     try {
-      const params: { cursor?: string; types?: string[] } = {};
+      const types = SEGMENTS[activeTab];
+      const params: Parameters<typeof getNotifications>[0] = {};
       if (cursor) params.cursor = cursor;
-      if (typeFilter) params.types = typeFilter;
+      // Follow requests live in their own card above the list.
+      if (types) params.types = types;
+      else params.exclude_types = ['follow_request'];
 
       const result = await getNotifications(params);
       // Backend now returns {data, next_cursor, prev_cursor}. Older
@@ -123,17 +112,15 @@
     }
   }
 
-  // The row itself is now a real <a href>, so navigation (including
-  // ctrl/cmd-click → new tab and shift-click → new window) is handled
-  // by the browser. We only flip the unread bit here.
-  async function handleNotificationClick(notification: Notification) {
-    if (!notification.read) {
-      try {
-        await markNotificationRead(notification.id);
-        markRead(notification.id);
-        items = items.map((n) => (n.id === notification.id ? { ...n, read: true } : n));
-      } catch { /* ignore */ }
-    }
+  // The row is a real <a href>, so the browser handles navigation; this only
+  // flips the unread bit, for every notification folded into the row.
+  async function handleGroupClick(group: NotificationGroup) {
+    const unread = group.members.filter((n) => !n.read);
+    if (unread.length === 0) return;
+    const ids = new Set(unread.map((n) => n.id));
+    items = items.map((n) => (ids.has(n.id) ? { ...n, read: true } : n));
+    for (const n of unread) markRead(n.id);
+    await Promise.allSettled(unread.map((n) => markNotificationRead(n.id)));
   }
 
   onMount(async () => {
@@ -162,14 +149,27 @@
 <div class="notifications-page">
   <div class="notifications-header">
     <h1 class="notifications-title">{$t('notifications.title')}</h1>
-    {#if hasUnread}
-      <button class="btn btn-ghost btn-sm" type="button" onclick={handleMarkAllRead}>
-        {$t('notifications.mark_all_as_read')}
-      </button>
-    {/if}
+    <div class="notifications-actions">
+      {#if hasUnread}
+        <button class="btn btn-ghost btn-sm" type="button" onclick={handleMarkAllRead}>
+          <span class="material-symbols-outlined" aria-hidden="true">done_all</span>
+          {$t('notifications.mark_all_as_read')}
+        </button>
+      {/if}
+      <a
+        class="notifications-settings"
+        href="/settings/notifications"
+        aria-label={$t('notifications.settings')}
+        title={$t('notifications.settings')}
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">settings</span>
+      </a>
+    </div>
   </div>
 
   <PushOptIn variant="banner" />
+
+  <FollowRequestsCard />
 
   <Tabs {tabs} bind:active={activeTab} stickyTop="calc(var(--header-height) + var(--notifications-head-h))">
     {#if loading}
@@ -196,14 +196,25 @@
           </svg>
         </div>
         <h2 class="notifications-empty-title">{$t('notifications.caught_up')}</h2>
-        <p class="empty-text">{$t('notifications.caught_up_hint')}</p>
+        <p class="empty-text">{$t(`notifications.empty_${activeTab}`)}</p>
       </div>
     {:else}
-      <div class="notifications-list">
-        {#each items as notification (notification.id)}
-          <NotificationItem {notification} onclick={handleNotificationClick} />
-        {/each}
-      </div>
+      {#each sections as section (section.id)}
+        <section class="notifications-section" aria-labelledby="notif-section-{section.id}">
+          <h2 class="notifications-section-title" id="notif-section-{section.id}">
+            {$t(`notifications.section_${section.id}`)}
+          </h2>
+          <div class="notifications-list">
+            {#each section.groups as group (group.key)}
+              <NotificationItem
+                notification={group.lead}
+                {group}
+                onclick={() => handleGroupClick(group)}
+              />
+            {/each}
+          </div>
+        </section>
+      {/each}
       <InfiniteScroll
         onLoadMore={() => loadNotifications(false)}
         loading={loadingMore}
@@ -244,6 +255,50 @@
     color: var(--color-text);
   }
 
+  .notifications-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .notifications-actions .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .notifications-actions .material-symbols-outlined {
+    font-size: 18px;
+  }
+
+  .notifications-settings {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-full);
+    color: var(--color-text-secondary);
+  }
+
+  .notifications-settings:hover {
+    background: var(--color-surface);
+    color: var(--color-text);
+  }
+
+  .notifications-section + .notifications-section {
+    margin-block-start: var(--space-5);
+  }
+
+  .notifications-section-title {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-tertiary);
+    margin-block: var(--space-4) var(--space-2);
+    padding-inline: var(--space-1);
+  }
+
   .notifications-list {
     display: flex;
     flex-direction: column;
@@ -260,16 +315,6 @@
   .notifications-list :global(.notification-item:not(:last-child)) {
     border-block-end: 1px solid var(--color-border);
     border-radius: 0;
-  }
-
-  .notifications-list :global(.notification-item:first-child) {
-    border-start-start-radius: var(--radius-lg);
-    border-start-end-radius: var(--radius-lg);
-  }
-
-  .notifications-list :global(.notification-item:last-child) {
-    border-end-start-radius: var(--radius-lg);
-    border-end-end-radius: var(--radius-lg);
   }
 
   .notifications-empty {
