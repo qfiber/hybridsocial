@@ -4,7 +4,8 @@ import type { Notification, NotificationPreferences, PaginatedResponse } from '.
 export function getNotifications(params?: {
   cursor?: string;
   limit?: string;
-  types?: string[];
+  types?: readonly string[];
+  exclude_types?: readonly string[];
 }): Promise<PaginatedResponse<Notification>> {
   const query: Record<string, string> = {};
   // Backend reads `max_id`, not `cursor`. Sending `cursor` made the
@@ -13,6 +14,7 @@ export function getNotifications(params?: {
   if (params?.cursor) query.max_id = params.cursor;
   if (params?.limit) query.limit = params.limit;
   if (params?.types) query.types = params.types.join(',');
+  if (params?.exclude_types) query.exclude_types = params.exclude_types.join(',');
   return api.get('/api/v1/notifications', query);
 }
 

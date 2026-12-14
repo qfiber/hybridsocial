@@ -308,6 +308,7 @@ export interface Notification {
     | 'page_invite'
     | 'report'
     | 'admin'
+    | 'moderation_takedown'
     | 'verification_approved'
     | 'verification_rejected';
   created_at: string;
