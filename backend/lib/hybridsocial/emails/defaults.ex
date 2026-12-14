@@ -28,6 +28,13 @@ defmodule Hybridsocial.Emails.Defaults do
   def for("notification_digest"), do: {notification_digest_subject(), notification_digest_html()}
   def for("account_approved"), do: {account_approved_subject(), account_approved_html()}
   def for("account_rejected"), do: {account_rejected_subject(), account_rejected_html()}
+
+  def for("verification_approved"),
+    do: {verification_approved_subject(), verification_approved_html()}
+
+  def for("verification_rejected"),
+    do: {verification_rejected_subject(), verification_rejected_html()}
+
   def for("appeal_approved"), do: {appeal_approved_subject(), appeal_approved_html()}
   def for("appeal_rejected"), do: {appeal_rejected_subject(), appeal_rejected_html()}
   def for("content_removed"), do: {content_removed_subject(), content_removed_html()}
@@ -65,6 +72,8 @@ defmodule Hybridsocial.Emails.Defaults do
 
   defp account_approved_subject, do: "{{instance_name}}: your account is approved"
   defp account_rejected_subject, do: "{{instance_name}}: your account application"
+  defp verification_approved_subject, do: "{{instance_name}}: your account is verified"
+  defp verification_rejected_subject, do: "{{instance_name}}: your verification request"
   defp appeal_approved_subject, do: "{{instance_name}}: your appeal was approved"
   defp appeal_rejected_subject, do: "{{instance_name}}: your appeal"
 
@@ -307,6 +316,34 @@ defmodule Hybridsocial.Emails.Defaults do
 
     footer =
       "You're receiving this because content you own is about to be permanently deleted on {{instance_name}}."
+
+    layout(content, footer)
+  end
+
+  defp verification_approved_html do
+    content = """
+    <h1 style="margin:0 0 16px 0;font-size:22px;font-weight:700;">Your account is verified</h1>
+    <p style="margin:0 0 12px 0;">Hi @{{user.handle}}, staff on {{instance_name}} approved your verification request. Your profile now shows the verified badge.</p>
+    #{button("Back to {{instance_name}}", "{{app_url}}")}
+    """
+
+    footer =
+      "You're receiving this because you asked to verify your account on {{instance_name}}."
+
+    layout(content, footer)
+  end
+
+  defp verification_rejected_html do
+    content = """
+    <h1 style="margin:0 0 16px 0;font-size:20px;font-weight:700;">Your verification request was reviewed</h1>
+    <p style="margin:0 0 12px 0;">Hi @{{user.handle}}, staff on {{instance_name}} reviewed your verification request and declined it.</p>
+    <p style="margin:0 0 12px 0;"><strong>Reason:</strong> {{reason}}</p>
+    <p style="margin:0 0 12px 0;">You can apply again from your account settings.</p>
+    #{button("Account settings", "{{settings_url}}")}
+    """
+
+    footer =
+      "You're receiving this because you asked to verify your account on {{instance_name}}."
 
     layout(content, footer)
   end

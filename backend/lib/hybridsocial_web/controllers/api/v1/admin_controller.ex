@@ -424,6 +424,8 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
             verification_id: verification.id
           })
 
+          notify_verification_outcome(verification, admin_id, :approved)
+
           json(conn, %{
             data: serialize_verification(Hybridsocial.Repo.preload(verification, :identity))
           })
@@ -450,6 +452,8 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
             verification.identity_id,
             %{verification_id: verification.id}
           )
+
+          notify_verification_outcome(verification, admin_id, :rejected)
 
           json(conn, %{
             data: serialize_verification(Hybridsocial.Repo.preload(verification, :identity))
@@ -4311,6 +4315,38 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
           |> Map.from_struct()
           |> Map.put(:email, user.email)
           |> Hybridsocial.Emails.account_approved_email()
+
+        Hybridsocial.Mailer.deliver(email)
+      end
+    end)
+  end
+
+  # Tells the applicant how staff decided (#346): an in-app notification, and
+  # an email sent directly, since the generic email channel is off by default.
+  defp notify_verification_outcome(verification, admin_id, outcome) do
+    Hybridsocial.Notifications.create_notification(%{
+      recipient_id: verification.identity_id,
+      actor_id: admin_id,
+      type: "verification_#{outcome}"
+    })
+
+    Task.Supervisor.start_child(Hybridsocial.TaskSupervisor, fn ->
+      with identity when not is_nil(identity) <- Accounts.get_identity(verification.identity_id),
+           user when not is_nil(user) <- Accounts.get_user_by_identity(verification.identity_id),
+           true <- is_binary(user.email) and user.email != "" do
+        recipient = identity |> Map.from_struct() |> Map.put(:email, user.email)
+
+        email =
+          case outcome do
+            :approved ->
+              Hybridsocial.Emails.verification_approved_email(recipient)
+
+            :rejected ->
+              Hybridsocial.Emails.verification_rejected_email(
+                recipient,
+                verification.rejection_reason
+              )
+          end
 
         Hybridsocial.Mailer.deliver(email)
       end

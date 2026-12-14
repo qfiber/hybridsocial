@@ -119,6 +119,30 @@ defmodule Hybridsocial.Emails do
     render("account_approved", user, assigns)
   end
 
+  @doc "Sent when staff approve a verification request."
+  def verification_approved_email(user) do
+    assigns = %{
+      "instance_name" => instance_name(),
+      "user" => user_assigns(user),
+      "app_url" => base_url()
+    }
+
+    render("verification_approved", user, assigns)
+  end
+
+  @doc "Sent when staff decline a verification request. `reason` is optional (escaped)."
+  def verification_rejected_email(user, reason \\ nil) do
+    assigns = %{
+      "instance_name" => instance_name(),
+      "user" => user_assigns(user),
+      "reason" =>
+        (is_binary(reason) && String.trim(reason) != "" && reason) || "No reason provided.",
+      "settings_url" => "#{base_url()}/settings/account"
+    }
+
+    render("verification_rejected", user, assigns)
+  end
+
   @doc """
   Sent when an admin rejects a pending account. `reason` is optional
   admin-supplied free text; it's escaped before substitution so an

@@ -865,6 +865,8 @@
   "notification.favourite": "تفاعل {name} مع منشورك",
   "notification.follow": "تابعك {name}",
   "notification.follow_request": "طلب {name} متابعتك",
+  "notification.verification_approved": "وافق على طلب توثيق حسابك",
+  "notification.verification_rejected": "رفض طلب توثيق حسابك",
   "notification.poll_ended": "انتهى استطلاع صوّتّ فيه",
   "profile.followers": "المتابِعون",
   "profile.posts": "المنشورات",

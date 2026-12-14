@@ -4,6 +4,7 @@
   import DisplayName from '$lib/components/DisplayName.svelte';
   import Avatar from '$lib/components/ui/Avatar.svelte';
   import { premiumCatalog, ensurePremiumCatalog } from '$lib/stores/reaction-catalog.js';
+  import { t } from '$lib/stores/i18n.js';
 
   // Canonical 7 default reactions — must match PostActions/ReactionPicker.
   // Maps the backend `reaction_type` shortcode to the emoji glyph so
@@ -66,6 +67,9 @@
           return `/pages/${notification.target_id}`;
         }
         return null;
+      case 'verification_approved':
+      case 'verification_rejected':
+        return '/settings/account';
       default:
         return null;
     }
@@ -129,6 +133,10 @@
         return 'filed a report';
       case 'admin':
         return 'admin action';
+      case 'verification_approved':
+        return $t('notification.verification_approved');
+      case 'verification_rejected':
+        return $t('notification.verification_rejected');
       default:
         return 'interacted with you';
     }

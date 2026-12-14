@@ -282,6 +282,8 @@
   "notification.favourite": "{name} reacted to your post",
   "notification.follow": "{name} followed you",
   "notification.follow_request": "{name} requested to follow you",
+  "notification.verification_approved": "approved your verification request",
+  "notification.verification_rejected": "declined your verification request",
   "notification.poll_ended": "A poll you voted in has ended",
   "profile.followers": "Followers",
   "profile.following": "Following",

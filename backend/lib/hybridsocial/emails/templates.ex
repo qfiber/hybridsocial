@@ -145,6 +145,40 @@ defmodule Hybridsocial.Emails.Templates do
       }
     },
     %{
+      key: "verification_approved",
+      name: "Verification approved",
+      description: "Sent when staff approve a user's verification request.",
+      variables: %{
+        "instance_name" => "Instance display name",
+        "user.display_name" => "Recipient's display name",
+        "user.handle" => "Recipient's handle",
+        "app_url" => "Absolute URL back to the app"
+      },
+      sample: %{
+        "instance_name" => "HybridSocial",
+        "user" => %{"display_name" => "Sample User", "handle" => "sample"},
+        "app_url" => "https://example.com"
+      }
+    },
+    %{
+      key: "verification_rejected",
+      name: "Verification rejected",
+      description: "Sent when staff decline a user's verification request.",
+      variables: %{
+        "instance_name" => "Instance display name",
+        "user.display_name" => "Recipient's display name",
+        "user.handle" => "Recipient's handle",
+        "reason" => "Staff's reason (may be empty)",
+        "settings_url" => "Absolute URL to the account settings page"
+      },
+      sample: %{
+        "instance_name" => "HybridSocial",
+        "user" => %{"display_name" => "Sample User", "handle" => "sample"},
+        "reason" => "We couldn't confirm the links you gave.",
+        "settings_url" => "https://example.com/settings/account"
+      }
+    },
+    %{
       key: "appeal_approved",
       name: "Appeal approved",
       description: "Sent when an admin approves a user's appeal and reverses the action.",
