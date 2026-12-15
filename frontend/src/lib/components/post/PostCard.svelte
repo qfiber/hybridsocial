@@ -1640,6 +1640,10 @@
       padding-inline-start: 52px;
       min-height: 44px;
     }
+
+    .post-layout .post-trending-reason {
+      padding-inline-start: 52px;
+    }
   }
 
   /* Compact feed density (Settings > Appearance, `compact_mode`): smaller
@@ -1681,6 +1685,10 @@
     :global(html[data-density='compact']) .post-card:not(.detail) .post-layout .post-author-line {
       padding-inline-start: 44px;
       min-height: 36px;
+    }
+
+    :global(html[data-density='compact']) .post-card:not(.detail) .post-layout .post-trending-reason {
+      padding-inline-start: 44px;
     }
   }
 
