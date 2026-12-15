@@ -7,7 +7,7 @@
   import Avatar from '$lib/components/ui/Avatar.svelte';
   import { syncPushSubscription } from '$lib/utils/push.js';
   import { tError } from '$lib/utils/i18n.js';
-  import { solvePow, type PowChallenge, type PowSolution } from '$lib/utils/pow.js';
+  import { powFields } from '$lib/utils/pow.js';
   import { instanceName } from '$lib/stores/instance.js';
   import BrandMark from '$lib/components/ui/BrandMark.svelte';
   import Captcha from '$lib/components/auth/Captcha.svelte';
@@ -38,8 +38,6 @@
   // Anti-abuse gates on the credential step (blunts credential stuffing /
   // brute force). Not applied to the 2FA step — that first login already
   // passed them.
-  let powSolution = $state<PowSolution | null>(null);
-  let powSolving = $state(false);
   let captchaProvider = $state('none');
   let captchaSiteKey = $state('');
   let captchaToken = $state('');
@@ -71,21 +69,8 @@
     } catch {
       /* ignore */
     }
-    fetchPow();
     checkCaptcha();
   });
-
-  async function fetchPow() {
-    try {
-      powSolving = true;
-      const challenge = await api.get<PowChallenge>('/api/v1/auth/pow-challenge');
-      powSolution = await solvePow(challenge);
-    } catch {
-      powSolution = null;
-    } finally {
-      powSolving = false;
-    }
-  }
 
   async function checkCaptcha() {
     try {
@@ -152,11 +137,7 @@
           await goto(nextPath);
         }
       } else {
-        const body: Record<string, unknown> = { email, password };
-        if (powSolution) {
-          body.pow_prefix = powSolution.challenge;
-          body.pow_nonce = powSolution.nonce;
-        }
+        const body: Record<string, unknown> = { email, password, ...(await powFields()) };
         if (captchaProvider !== 'none' && captcha) {
           body.captcha_token = await captcha.getToken();
         }
@@ -198,12 +179,9 @@
       } else {
         error = 'An unexpected error occurred. Please try again.';
       }
-      // PoW + captcha tokens are single-use; refresh them so a retry
-      // (e.g. after a wrong password) isn't rejected as a stale challenge.
-      if (!otpRequired) {
-        fetchPow();
-        captcha?.reset();
-      }
+      // Captcha tokens are single-use; refresh so a retry (e.g. after a wrong
+      // password) isn't rejected.
+      if (!otpRequired) captcha?.reset();
     } finally {
       loading = false;
     }
@@ -512,7 +490,7 @@
         class="auth-submit"
         disabled={loading ||
           (otpRequired && otpExpired) ||
-          (!otpRequired && ((captchaWidget && !captchaToken) || powSolving))}
+          (!otpRequired && captchaWidget && !captchaToken)}
       >
         {#if loading}
           <span class="auth-spinner" aria-hidden="true"></span>
