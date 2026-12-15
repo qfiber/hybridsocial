@@ -1,0 +1,17 @@
+# Never count fediverse lookups of accounts we don't have toward a ban.
+#
+# Peers re-check accounts that were deleted here, and Friendica also asks for
+# host-meta, which we don't serve. Eleven such 404s look like http-probing and
+# banned friendica.ironbug.org and fedi.ultrawebz.com (2026-12-14).
+#
+# Only 404s on a bare account name or a discovery document: a name can't contain
+# a dot, so /users/.env and the like still count.
+#
+# Mounted as a single file (docker-compose-production.yml): after editing,
+# RECREATE hs_crowdsec, a reload keeps the old inode (#186).
+name: hybridsocial/federation-lookup-whitelist
+description: "Do not ban fediverse peers for looking up missing accounts"
+whitelist:
+  reason: "fediverse account lookup"
+  expression:
+    - evt.Meta.http_verb in ['GET', 'HEAD'] && evt.Meta.http_status == '404' && evt.Meta.http_path matches '^/((users|actors)/[A-Za-z0-9_-]+|(users/)?\\.well-known/(webfinger|host-meta))/?(\\?.*)?$'

@@ -4,7 +4,7 @@
   import Captcha from '$lib/components/auth/Captcha.svelte';
   import { api } from '$lib/api/client.js';
   import { ApiError } from '$lib/api/client.js';
-  import { solvePow, type PowChallenge, type PowSolution } from '$lib/utils/pow.js';
+  import { powFields } from '$lib/utils/pow.js';
   import { tError } from '$lib/utils/i18n.js';
   import { t } from '$lib/stores/i18n.js';
   import { browser } from '$app/environment';
@@ -28,15 +28,11 @@
     if (qp) inviteCode = qp;
   }
 
-  // PoW
-  let powSolution = $state<PowSolution | null>(null);
-  let powSolving = $state(false);
-
   // Captcha (provider selected by the admin: turnstile | hcaptcha | recaptcha)
   let captchaProvider = $state('none');
   let captchaSiteKey = $state('');
   let captchaToken = $state('');
-  let captcha: { getToken: () => Promise<string> } | undefined = $state();
+  let captcha: { getToken: () => Promise<string>; reset: () => void } | undefined = $state();
   // Widget providers require the user to complete a challenge before submit;
   // reCAPTCHA v3 is invisible and executed at submit time.
   let captchaWidget = $derived(
@@ -106,13 +102,11 @@
     password.length >= 16 &&
     password === passwordConfirm &&
     agreedToTerms &&
-    !powSolving &&
     (registrationMode !== 'invite_only' || inviteCode.trim().length > 0) &&
     (!captchaWidget || captchaToken.length > 0)
   );
 
   onMount(() => {
-    fetchPowChallenge();
     checkCaptcha();
     fetchPlans();
   });
@@ -125,18 +119,6 @@
       paymentConfigured = data.payment_configured;
     } catch {
       // Plans not available
-    }
-  }
-
-  async function fetchPowChallenge() {
-    try {
-      powSolving = true;
-      const challenge = await api.get<PowChallenge>('/api/v1/auth/pow-challenge');
-      powSolution = await solvePow(challenge);
-    } catch {
-      powSolution = null;
-    } finally {
-      powSolving = false;
     }
   }
 
@@ -179,12 +161,7 @@
 
     loading = true;
     try {
-      const body: Record<string, unknown> = { handle, email, password, password_confirmation: passwordConfirm };
-      // Flat keys the backend expects (was sending a nested pow_solution).
-      if (powSolution) {
-        body.pow_prefix = powSolution.challenge;
-        body.pow_nonce = powSolution.nonce;
-      }
+      const body: Record<string, unknown> = { handle, email, password, password_confirmation: passwordConfirm, ...(await powFields()) };
       if (captchaProvider !== 'none' && captcha) {
         body.captcha_token = await captcha.getToken();
       }
@@ -204,6 +181,8 @@
       } else {
         error = 'An unexpected error occurred. Please try again.';
       }
+      // Captcha tokens are single-use; a retry needs a new one.
+      captcha?.reset();
     } finally {
       loading = false;
     }
@@ -395,13 +374,6 @@
             </span>
           </label>
         </div>
-
-        {#if powSolving}
-          <p class="auth-pow-status">
-            <span class="auth-spinner-small" aria-hidden="true"></span>
-            Solving challenge...
-          </p>
-        {/if}
 
         <button type="submit" class="auth-submit" disabled={loading || !formValid}>
           {#if loading}
@@ -632,9 +604,6 @@
   .auth-checkbox-text { font-size: 0.8125rem; color: var(--color-text-secondary); line-height: 1.5; }
   .auth-link { color: var(--color-primary); text-decoration: none; font-weight: 500; }
   .auth-link:hover { opacity: 0.8; }
-
-  .auth-pow-status { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--color-text-secondary); margin-block-end: 12px; }
-  .auth-spinner-small { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--color-text-tertiary); border-inline-end-color: transparent; border-radius: 50%; animation: spin 0.6s linear infinite; }
 
   .auth-submit { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 46px; margin-block-start: 20px; padding: 0 20px; background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-hover, var(--color-primary)) 100%); color: white; border: none; border-radius: 9999px; font-size: 0.875rem; font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgba(var(--color-primary-rgb), 0.25); transition: box-shadow 0.15s ease, transform 0.1s ease, opacity 0.15s ease; }
   .auth-submit:hover:not(:disabled) { box-shadow: 0 6px 20px rgba(var(--color-primary-rgb), 0.35); }

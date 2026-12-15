@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { api } from '$lib/api/client.js';
-  import { solvePow, type PowChallenge, type PowSolution } from '$lib/utils/pow.js';
+  import { powFields } from '$lib/utils/pow.js';
   import { validateRecovery, completeRecovery } from '$lib/api/recovery.js';
   import Captcha from '$lib/components/auth/Captcha.svelte';
 
@@ -13,15 +13,11 @@
   let recoveryCode = $state('');
   let otpCode = $state('');
 
-  // PoW
-  let powSolution = $state<PowSolution | null>(null);
-  let powSolving = $state(false);
-
   // Captcha (provider selected by the admin: turnstile | hcaptcha | recaptcha)
   let captchaProvider = $state('none');
   let captchaSiteKey = $state('');
   let captchaToken = $state('');
-  let captcha: { getToken: () => Promise<string> } | undefined = $state();
+  let captcha: { getToken: () => Promise<string>; reset: () => void } | undefined = $state();
   let captchaWidget = $derived(
     captchaProvider === 'turnstile' || captchaProvider === 'hcaptcha'
   );
@@ -47,7 +43,6 @@
       recoveryCode.trim().length > 0 &&
       otpCode.trim().length >= 6 &&
       (!captchaWidget || captchaToken.length > 0) &&
-      !powSolving &&
       !submitting,
   );
 
@@ -57,18 +52,6 @@
       newPassword === confirm &&
       !submitting,
   );
-
-  async function loadPow() {
-    try {
-      powSolving = true;
-      const challenge = await api.get<PowChallenge>('/api/v1/auth/pow-challenge');
-      powSolution = await solvePow(challenge);
-    } catch {
-      powSolution = null;
-    } finally {
-      powSolving = false;
-    }
-  }
 
   async function checkCaptcha() {
     try {
@@ -86,7 +69,6 @@
   }
 
   // Kick off on mount
-  loadPow();
   checkCaptcha();
 
   async function submitVerify() {
@@ -108,11 +90,8 @@
         recovery_code: recoveryCode.trim(),
         otp_code: otpCode.trim().replace(/\s/g, ''),
         current_email: currentEmail.trim(),
+        ...(await powFields()),
       };
-      if (powSolution) {
-        payload.pow_prefix = powSolution.challenge;
-        payload.pow_nonce = String(powSolution.nonce);
-      }
       if (captchaProvider !== 'none' && captcha) {
         payload.captcha_token = await captcha.getToken();
       }
@@ -126,12 +105,12 @@
         err?.body?.error === 'auth.invalid_recovery'
           ? "We couldn't verify those details. Your handle, recovery code, 6-digit authenticator code, and current email must all match."
           : err?.body?.error === 'auth.pow_required'
-            ? 'Please wait while we generate a proof-of-work challenge and try again.'
+            ? 'The verification challenge failed. Please try again.'
             : err?.body?.error === 'auth.captcha_failed'
               ? 'Captcha verification failed. Try again.'
               : 'Verification failed. Please try again.';
-      // Refresh PoW since the one we sent is consumed
-      loadPow();
+      // Captcha tokens are single-use; a retry needs a new one.
+      captcha?.reset();
     } finally {
       submitting = false;
     }
@@ -375,10 +354,6 @@
         </div>
       {/if}
 
-      {#if powSolving}
-        <p class="pow-status">Generating proof-of-work challenge&hellip;</p>
-      {/if}
-
       {#if error}
         <div class="error" role="alert">{error}</div>
       {/if}
@@ -502,15 +477,6 @@
     border-radius: var(--radius-md);
     padding: var(--space-3);
     font-size: var(--text-sm);
-  }
-
-  .pow-status {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-size: var(--text-xs);
-    color: var(--color-text-tertiary);
-    margin: 0;
   }
 
   .turnstile-wrap {

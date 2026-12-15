@@ -5,7 +5,7 @@
   import Captcha from '$lib/components/auth/Captcha.svelte';
   import { api } from '$lib/api/client.js';
   import { ApiError } from '$lib/api/client.js';
-  import { solvePow, type PowChallenge, type PowSolution } from '$lib/utils/pow.js';
+  import { powFields } from '$lib/utils/pow.js';
   import { instanceName } from '$lib/stores/instance.js';
 
   // Check if we arrived with a token (from email link)
@@ -24,32 +24,17 @@
 
   // Anti-abuse gates on the "send reset email" step — same PoW + captcha as
   // signup/recovery, so this endpoint can't be used to spam reset emails.
-  let powSolution = $state<PowSolution | null>(null);
-  let powSolving = $state(false);
   let captchaProvider = $state('none');
   let captchaSiteKey = $state('');
   let captchaToken = $state('');
-  let captcha: { getToken: () => Promise<string> } | undefined = $state();
+  let captcha: { getToken: () => Promise<string>; reset: () => void } | undefined = $state();
   let captchaWidget = $derived(
     captchaProvider === 'turnstile' || captchaProvider === 'hcaptcha'
   );
 
   onMount(() => {
-    fetchPow();
     checkCaptcha();
   });
-
-  async function fetchPow() {
-    try {
-      powSolving = true;
-      const challenge = await api.get<PowChallenge>('/api/v1/auth/pow-challenge');
-      powSolution = await solvePow(challenge);
-    } catch {
-      powSolution = null;
-    } finally {
-      powSolving = false;
-    }
-  }
 
   async function checkCaptcha() {
     try {
@@ -83,11 +68,7 @@
     loading = true;
 
     try {
-      const body: Record<string, unknown> = { email };
-      if (powSolution) {
-        body.pow_prefix = powSolution.challenge;
-        body.pow_nonce = powSolution.nonce;
-      }
+      const body: Record<string, unknown> = { email, ...(await powFields()) };
       if (captchaProvider !== 'none' && captcha) {
         body.captcha_token = await captcha.getToken();
       }
@@ -99,8 +80,8 @@
       } else {
         error = 'An unexpected error occurred. Please try again.';
       }
-      // PoW is single-use; refresh it so the user can retry.
-      fetchPow();
+      // Captcha tokens are single-use; a retry needs a new one.
+      captcha?.reset();
     } finally {
       loading = false;
     }
@@ -216,7 +197,7 @@
       <button
         type="submit"
         class="auth-submit"
-        disabled={loading || !email || powSolving || (captchaWidget && !captchaToken)}
+        disabled={loading || !email || (captchaWidget && !captchaToken)}
       >
         {#if loading}
           <span class="auth-spinner" aria-hidden="true"></span>
