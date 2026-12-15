@@ -2,6 +2,7 @@ defmodule HybridsocialWeb.Api.V1.TimelineController do
   use HybridsocialWeb, :controller
 
   alias Hybridsocial.Feeds
+  alias Hybridsocial.Feeds.Community
   alias Hybridsocial.Feeds.Snapshot
   alias Hybridsocial.Trending.ExploreFeed
   alias Hybridsocial.Cache
@@ -268,6 +269,50 @@ defmodule HybridsocialWeb.Api.V1.TimelineController do
         if(followed, do: MapSet.member?(followed, authors[entry.id]))
       )
     end)
+  end
+
+  @doc "GET /api/v1/timelines/community - Posts boosted by local members (optional auth)"
+  # Same access rule as trending: under "local" access an anonymous visitor
+  # doesn't get remote posts.
+  def community(conn, params) do
+    cond do
+      not Community.enabled?() ->
+        conn |> put_status(:not_found) |> json(%{error: "timeline.disabled"})
+
+      check_timeline_access(conn, :local) == :denied ->
+        deny_access(conn)
+
+      true ->
+        identity = conn.assigns[:current_identity]
+        viewer_id = identity && identity.id
+        local_only = is_nil(identity) and timeline_access() == "local"
+
+        opts =
+          parse_pagination_params(params)
+          |> Keyword.merge(viewer_id: viewer_id, local_only: local_only)
+
+        cache_key =
+          "feed:community:ser:#{viewer_id || "anon"}:#{local_only}:#{Keyword.get(opts, :limit)}"
+
+        serialized =
+          cached_feed(cache_key, first_page?(params), fn ->
+            opts |> Community.list() |> serialize_community(viewer_id)
+          end)
+
+        conn
+        |> put_link_headers(serialized, "/api/v1/timelines/community")
+        |> put_status(:ok)
+        |> Compat.json(serialized, :statuses)
+    end
+  end
+
+  defp serialize_community(rows, viewer_id) do
+    shares = Map.new(rows, fn {post, share} -> {post.id, share} end)
+
+    rows
+    |> Enum.map(&elem(&1, 0))
+    |> PostSerializer.serialize_many(current_identity_id: viewer_id)
+    |> Enum.map(&Map.put(&1, :shared_by, shares[&1.id]))
   end
 
   def global(conn, params) do

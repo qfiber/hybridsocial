@@ -690,7 +690,7 @@ defmodule Hybridsocial.Social do
       "boost_mutes",
       [
         %{
-          id: Ecto.UUID.generate(),
+          id: Ecto.UUID.bingenerate(),
           muter_id: Ecto.UUID.dump!(muter_id),
           target_id: Ecto.UUID.dump!(target_id),
           inserted_at: DateTime.utc_now(),

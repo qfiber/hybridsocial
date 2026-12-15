@@ -307,6 +307,30 @@ defmodule HybridsocialWeb.Api.V1.TimelineControllerTest do
     end
   end
 
+  describe "GET /api/v1/timelines/community" do
+    test "returns boosted posts with who shared them", %{conn: conn} do
+      post = create_post(create_user("cauthor"), %{content: "worth sharing"})
+      booster = create_user("cbooster")
+      {:ok, _} = Hybridsocial.Social.Posts.boost(post.id, booster.id)
+
+      assert [%{"id" => id, "shared_by" => %{"count" => 1, "names" => [_]}}] =
+               conn
+               |> auth_conn(create_user("cviewer"))
+               |> get("/api/v1/timelines/community")
+               |> json_response(200)
+
+      assert id == post.id
+    end
+
+    test "is gone when an admin turns it off", %{conn: conn} do
+      Ecto.Adapters.SQL.Sandbox.mode(Repo, {:shared, self()})
+      start_supervised!(Hybridsocial.Config.Store)
+      :ok = Hybridsocial.Config.set("community_feed_enabled", false)
+
+      assert conn |> get("/api/v1/timelines/community") |> json_response(404)
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # GET /api/v1/timelines/trending
   # ---------------------------------------------------------------------------

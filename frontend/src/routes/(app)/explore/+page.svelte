@@ -36,9 +36,9 @@
     return authorHost === host;
   }
 
-  type TopTab = 'local' | 'global' | 'trending';
+  type TopTab = 'local' | 'community' | 'global' | 'trending';
   const isTopTab = (id: string | null): id is TopTab =>
-    id === 'local' || id === 'global' || id === 'trending';
+    id === 'local' || id === 'community' || id === 'global' || id === 'trending';
 
   const TOP_TAB_KEY = 'hs-explore-tab';
 
@@ -80,12 +80,16 @@
   });
 
   // Admin-tunable (`feed_collapse_author_runs_after`), 0 turns it off.
-  let collapseAfter = $derived(
-    Number(
-      (page.data as { instance?: { configuration?: { feeds?: { collapse_author_runs_after?: number } } } })
-        .instance?.configuration?.feeds?.collapse_author_runs_after ?? 0,
-    ),
+  let feedsConfig = $derived(
+    (
+      page.data as {
+        instance?: {
+          configuration?: { feeds?: { collapse_author_runs_after?: number; community?: boolean } };
+        };
+      }
+    ).instance?.configuration?.feeds,
   );
+  let collapseAfter = $derived(Number(feedsConfig?.collapse_author_runs_after ?? 0));
 
   let exploreTabs = $derived<TimelineTab[]>([
     {
@@ -101,6 +105,21 @@
       emptyMessage: $t('explore.empty_local'),
       collapseAuthorRunsAfter: collapseAfter,
     },
+    // Posts boosted by this server's members (`community_feed_enabled`). Ordered
+    // by boost time, so live posts and the composer's don't belong in it.
+    ...(feedsConfig?.community
+      ? [
+          {
+            id: 'community',
+            label: $t('explore.tab_community'),
+            icon: 'repeat',
+            load: (c: string | null) => loadPublic('/api/v1/timelines/community', c),
+            stream: null,
+            accepts: () => false,
+            emptyMessage: $t('explore.empty_community'),
+          },
+        ]
+      : []),
     {
       id: 'global',
       label: $t('explore.tab_global'),
@@ -263,15 +282,15 @@
     </Tabs>
   {:else}
     <div class="explore-toptabs" bind:offsetHeight={topTabsHeight}>
-      <FeedTabs tabs={exploreTabs} active={topTab} onchange={changeTopTab} />
+      <FeedTabs tabs={exploreTabs} active={feedTab.id} onchange={changeTopTab} />
     </div>
     <!-- One feed at a time (its own tab bar hidden since a single tab is
          passed); keyed so switching tabs remounts with the right feed. -->
-    {#key topTab}
+    {#key feedTab.id}
       <TimelineFeed
         tabs={[feedTab]}
         filterContext="public"
-        cache={exploreFeedCache(topTab)}
+        cache={exploreFeedCache(feedTab.id)}
         bannerOffset={topTabsHeight}
       />
     {/key}

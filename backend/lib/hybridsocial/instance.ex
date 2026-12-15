@@ -110,7 +110,8 @@ defmodule Hybridsocial.Instance do
           image_matrix_limit: Config.get("image_matrix_limit", 33_177_600)
         },
         feeds: %{
-          collapse_author_runs_after: Config.get("feed_collapse_author_runs_after", 2)
+          collapse_author_runs_after: Config.get("feed_collapse_author_runs_after", 2),
+          community: Hybridsocial.Feeds.Community.enabled?()
         },
         polls: %{
           max_options: Config.get("max_poll_options", 4),

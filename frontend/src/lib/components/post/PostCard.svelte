@@ -19,7 +19,7 @@
   import { renderCustomEmojis } from '$lib/utils/custom-emoji.js';
   import DisplayName from '$lib/components/DisplayName.svelte';
   import { filterBadges, type Badge } from '$lib/utils/badges.js';
-  import { t, availableLocales } from '$lib/stores/i18n.js';
+  import { t, locale, availableLocales } from '$lib/stores/i18n.js';
   import { t as translate, tError } from '$lib/utils/i18n.js';
   import { effectiveTranslationTarget, translationEnabled } from '$lib/stores/translation.js';
   import { addToast } from '$lib/stores/toast.js';
@@ -195,6 +195,13 @@
   });
 
   let avatarUrl = $derived(post.account.avatar_url || '');
+  // "Alice, Bob, and 3 more", joined the way the reader's language does it.
+  let sharedBy = $derived.by(() => {
+    const { names = [], count = 0 } = post.shared_by ?? {};
+    const more = count - names.length;
+    const parts = more > 0 ? [...names, $t('explore.shared_by_more', { count: more })] : names;
+    return new Intl.ListFormat($locale).format(parts);
+  });
   let displayName = $derived(post.account.display_name || post.account.acct || post.account.handle);
   let accountBadgeView = $derived(
     filterBadges(((post.account as { badges?: Badge[] }).badges) ?? [], !!post.account.is_verified),
@@ -826,6 +833,12 @@
             <span>{$t('explore.reason_account')}</span>
           </div>
         {/if}
+      {/if}
+      {#if sharedBy}
+        <div class="post-trending-reason">
+          <span class="material-symbols-outlined trending-reason-icon" aria-hidden="true">repeat</span>
+          <span dir="auto">{$t('explore.shared_by', { names: sharedBy })}</span>
+        </div>
       {/if}
       <div class="post-author-line">
         <div class="post-author-info">
