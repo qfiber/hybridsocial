@@ -158,6 +158,9 @@ precomputes a blend of engaged posts, trending tags' top posts and trending acco
 into `trending_feed_entries`, ranking local and remote apart and interleaving them by
 `explore_trending_local_share`, and `GET /api/v1/timelines/trending` keysets over the stored slot
 with moderation and viewer filters applied on read. Its tunables are `explore_trending_*` settings.
+Explore's Shared tab (`Feeds.Community`, `GET /api/v1/timelines/community`) lists posts local members boosted,
+computed on read and keyset on `(last_boost_at, post_id)`, with a daily per-booster cap; tunables are `community_feed_*`.
+Both apply `Visibility.apply_public_feed_filter/2`.
 **Cursor pagination is keyset, not id-based** — post ids are random UUIDv4, so a
 `p.id < max_id` compare returns an arbitrary slice; the public/global timelines resolve a
 cursor id to its `(activity_ts, id)` tuple (`lookup_activity_cursor`) and row-tuple compare,

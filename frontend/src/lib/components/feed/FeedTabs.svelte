@@ -22,7 +22,7 @@
   let activeIndex = $derived(Math.max(0, tabs.findIndex((t) => t.id === active)));
 </script>
 
-<div class="feed-tabs" role="tablist" aria-label="Feed type">
+<div class="feed-tabs" class:feed-tabs-dense={tabs.length > 3} role="tablist" aria-label="Feed type">
   <div
     class="feed-tabs-slider"
     style="inset-inline-start: calc({activeIndex} * (100% / {tabs.length}) + 3px); width: calc(100% / {tabs.length} - 6px);"
@@ -92,6 +92,18 @@
 
   .feed-tab-icon {
     font-size: 18px;
+  }
+
+  /* Four labels don't fit a phone with icons and full padding. */
+  @media (max-width: 480px) {
+    .feed-tabs-dense .feed-tab {
+      padding-inline: 4px;
+      font-size: 0.8125rem;
+    }
+
+    .feed-tabs-dense .feed-tab-icon {
+      display: none;
+    }
   }
 
   .feed-tabs-slider {

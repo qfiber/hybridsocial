@@ -144,6 +144,8 @@ export interface Post {
   is_pinned: boolean;
   /** Explore's Trending feed only: why a post is there, when not self-evident. */
   trending_reason?: { type: 'tag' | 'account'; tag?: string } | null;
+  /** Explore's Shared feed only: the latest local members who boosted it. */
+  shared_by?: { names: string[]; count: number } | null;
   /** Explore's Trending feed only: false offers an inline Follow button. */
   viewer_follows_author?: boolean | null;
   // Which container the pin actually belongs to. Lets the UI hide the

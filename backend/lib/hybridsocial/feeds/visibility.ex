@@ -6,7 +6,7 @@ defmodule Hybridsocial.Feeds.Visibility do
   """
   import Ecto.Query
 
-  alias Hybridsocial.Social.{Follow, Block, Mute, PostMention, ListMember}
+  alias Hybridsocial.Social.{Follow, Block, Mute, Post, PostMention, ListMember}
   alias Hybridsocial.Accounts.Identity
   alias Hybridsocial.Moderation.BlockedHashtag
   alias Hybridsocial.Repo
@@ -267,6 +267,58 @@ defmodule Hybridsocial.Feeds.Visibility do
       )
     )
   end
+
+  @doc """
+  Everything a ranked public feed (Trending, Shared) must check on read, so that
+  hiding a post or blocking an author applies at once: the post and any quote it
+  embeds are fit to be public, plus the viewer's blocks, mutes and domain blocks.
+  Without a viewer, sensitive posts and locked authors are left out too.
+
+  The post must be the query's first binding. Adds the `:author` binding.
+  """
+  def apply_public_feed_filter(query, viewer_id) do
+    query
+    |> join(:inner, [p], i in Identity, on: i.id == p.identity_id, as: :author)
+    |> join(:left, [p], q in Post, on: q.id == p.quote_id, as: :quoted)
+    |> where([p], p.visibility == "public" and is_nil(p.deleted_at) and is_nil(p.hidden_at))
+    # The serializer embeds a quote as-is, and these feeds would amplify it to
+    # everyone, so don't carry a quote that isn't itself fit to be public.
+    |> where(
+      [p, quoted: q],
+      is_nil(p.quote_id) or
+        (q.visibility == "public" and is_nil(q.deleted_at) and is_nil(q.hidden_at) and
+           q.identity_id not in subquery(publicly_hidden_author_ids()))
+    )
+    |> apply_suspension_filter()
+    |> apply_silence_filter()
+    |> apply_blocked_hashtag_filter()
+    |> apply_shadow_ban_filter(viewer_id)
+    |> apply_block_filter(viewer_id)
+    |> apply_mute_filter(viewer_id)
+    |> filter_domain_blocks(viewer_id)
+    |> filter_sensitive(viewer_id)
+  end
+
+  defp filter_domain_blocks(query, nil), do: query
+
+  # Same derivation as `Social.Streams`: identities carry no domain column.
+  defp filter_domain_blocks(query, viewer_id) do
+    where(
+      query,
+      [author: i],
+      i.is_local == true or is_nil(i.ap_actor_url) or
+        not fragment(
+          "EXISTS (SELECT 1 FROM user_domain_blocks udb WHERE udb.identity_id = ? AND udb.domain = lower(split_part(split_part(?, '/', 3), ':', 1)))",
+          type(^viewer_id, Ecto.UUID),
+          i.ap_actor_url
+        )
+    )
+  end
+
+  defp filter_sensitive(query, nil),
+    do: where(query, [p, author: i], p.sensitive == false and i.is_locked == false)
+
+  defp filter_sensitive(query, _viewer_id), do: query
 
   @doc """
   Every identity whose posts must not count towards public surfaces such as

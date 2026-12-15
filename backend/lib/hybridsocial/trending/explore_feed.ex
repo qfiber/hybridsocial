@@ -158,55 +158,15 @@ defmodule Hybridsocial.Trending.ExploreFeed do
     from(p in Post,
       join: e in FeedEntry,
       on: e.post_id == p.id,
-      join: i in Identity,
-      on: i.id == p.identity_id,
-      left_join: q in Post,
-      on: q.id == p.quote_id,
       where: e.active == true,
-      where: p.visibility == "public" and is_nil(p.deleted_at) and is_nil(p.hidden_at),
-      # The serializer embeds a quote as-is, and this feed would amplify it to
-      # everyone, so don't carry a quote that isn't itself fit to be public.
-      where:
-        is_nil(p.quote_id) or
-          (q.visibility == "public" and is_nil(q.deleted_at) and is_nil(q.hidden_at) and
-             q.identity_id not in subquery(Visibility.publicly_hidden_author_ids())),
       order_by: [asc: e.slot, asc: e.post_id],
       limit: ^limit,
       select: {p, e}
     )
-    |> Visibility.apply_suspension_filter()
-    |> Visibility.apply_silence_filter()
-    |> Visibility.apply_blocked_hashtag_filter()
-    |> Visibility.apply_shadow_ban_filter(viewer_id)
-    |> Visibility.apply_block_filter(viewer_id)
-    |> Visibility.apply_mute_filter(viewer_id)
-    |> maybe_filter_domain_blocks(viewer_id)
-    |> maybe_filter_sensitive(viewer_id)
+    |> Visibility.apply_public_feed_filter(viewer_id)
     |> maybe_local_only(Keyword.get(opts, :local_only, false))
     |> apply_cursor(cursor)
   end
-
-  defp maybe_filter_domain_blocks(query, nil), do: query
-
-  # Same derivation as `Social.Streams`: identities carry no domain column.
-  defp maybe_filter_domain_blocks(query, viewer_id) do
-    where(
-      query,
-      [p, e, i],
-      i.is_local == true or is_nil(i.ap_actor_url) or
-        not fragment(
-          "EXISTS (SELECT 1 FROM user_domain_blocks udb WHERE udb.identity_id = ? AND udb.domain = lower(split_part(split_part(?, '/', 3), ':', 1)))",
-          type(^viewer_id, Ecto.UUID),
-          i.ap_actor_url
-        )
-    )
-  end
-
-  defp maybe_filter_sensitive(query, nil) do
-    where(query, [p, e, i], p.sensitive == false and i.is_locked == false)
-  end
-
-  defp maybe_filter_sensitive(query, _viewer_id), do: query
 
   defp maybe_local_only(query, true), do: where(query, [p, e], e.is_local == true)
   defp maybe_local_only(query, _), do: query
