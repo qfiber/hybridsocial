@@ -25,7 +25,7 @@
 <div class="feed-tabs" class:feed-tabs-dense={tabs.length > 3} role="tablist" aria-label="Feed type">
   <div
     class="feed-tabs-slider"
-    style="inset-inline-start: calc({activeIndex} * (100% / {tabs.length}) + 3px); width: calc(100% / {tabs.length} - 6px);"
+    style="inset-inline-start: calc({activeIndex} * (100% - 6px) / {tabs.length} + 3px); width: calc((100% - 6px) / {tabs.length});"
     aria-hidden="true"
   ></div>
   {#each tabs as tab (tab.id)}
@@ -94,10 +94,20 @@
     font-size: 18px;
   }
 
-  /* Four labels don't fit a phone with icons and full padding. */
+  .feed-tabs-dense {
+    max-width: 500px;
+  }
+
+  /* Four labels with full padding outgrow equal shares, and the slider assumes
+     equal shares, so it would sit off-centre behind the label. */
+  .feed-tabs-dense .feed-tab {
+    min-width: 0;
+    padding-inline: 4px;
+  }
+
+  /* On a phone the icons don't fit either. */
   @media (max-width: 480px) {
     .feed-tabs-dense .feed-tab {
-      padding-inline: 4px;
       font-size: 0.8125rem;
     }
 
