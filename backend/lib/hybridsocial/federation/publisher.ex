@@ -8,18 +8,21 @@ defmodule Hybridsocial.Federation.Publisher do
 
   import Ecto.Query
   alias Hybridsocial.Repo
-  alias Hybridsocial.Federation.{CircuitBreaker, Delivery, HTTPSignature}
+  alias Hybridsocial.Accounts.Identity
+  alias Hybridsocial.Federation.{CircuitBreaker, Delivery, DeliveryWorker, HTTPSignature}
   alias Hybridsocial.Social.Follow
 
   @content_type "application/activity+json"
   @max_attempts 6
   @backoff_schedule [60, 300, 1_800, 7_200, 43_200, 86_400]
-  # A "retrying" row older than this is assumed stuck (node restarted).
+  # A "retrying" row is being sent. Older than this, it was cut off (node restarted).
   @stuck_retrying_seconds 600
+  # What one sweep re-queues at most; the rest waits for the next.
+  @sweep_batch 500
 
   @doc """
   Publishes an activity to all relevant remote inboxes.
-  Queues delivery tasks for each inbox URL.
+  Queues a delivery for each inbox URL, which `DeliveryWorker` sends.
   """
   def publish(activity, identity) do
     # Drop peers we won't attempt *before* we write queue rows: switched off
@@ -33,7 +36,7 @@ defmodule Hybridsocial.Federation.Publisher do
       |> reject_blocked_inboxes()
 
     Enum.each(inbox_urls, fn inbox_url ->
-      {:ok, delivery} =
+      {:ok, _delivery} =
         %Delivery{}
         |> Delivery.changeset(%{
           activity_id: activity["id"],
@@ -44,9 +47,9 @@ defmodule Hybridsocial.Federation.Publisher do
           status: "pending"
         })
         |> Repo.insert()
-
-      queue_delivery(activity, delivery, identity)
     end)
+
+    if inbox_urls != [], do: DeliveryWorker.wake()
 
     {:ok, length(inbox_urls)}
   end
@@ -188,8 +191,7 @@ defmodule Hybridsocial.Federation.Publisher do
   Returns the duration in milliseconds of the most recent
   `deliver/3` or `deliver_as_instance/2` call on this process. Lets
   callers stamp the timing on their delivery row without changing
-  the existing return contract (which the NATS consumer also
-  depends on).
+  the existing return contract.
   """
   def last_delivery_duration_ms do
     Process.get(:hs_last_delivery_ms)
@@ -255,8 +257,8 @@ defmodule Hybridsocial.Federation.Publisher do
   end
 
   @doc """
-  Re-sends failed deliveries that failed for a transient reason. Runs from
-  `DeliveryWorker` every few minutes.
+  Re-queues deliveries that failed for a transient reason, or that a restart
+  cut off. Runs from `DeliveryWorker` every minute.
 
   Each row stores the signed-over activity (`activity_body`), so a retry
   re-sends exactly what was first sent, freshly signed. A row is retried
@@ -278,42 +280,99 @@ defmodule Hybridsocial.Federation.Publisher do
   inbox cancelled.
   """
   def retry_failed_deliveries(now \\ DateTime.utc_now()) do
-    cutoff = DateTime.add(now, -retry_window_hours() * 3600, :second)
+    cutoff = oldest_to_send(now)
     stuck_before = DateTime.add(now, -@stuck_retrying_seconds, :second)
-    blocked = CircuitBreaker.blocked_domains()
+    give_up_on_old(cutoff, stuck_before)
+
+    failed = dynamic([d], d.status == "failed" and ^transient_error() and ^backoff_elapsed(now))
+    stuck = dynamic([d], d.status == "retrying" and d.updated_at < ^stuck_before)
 
     Delivery
     |> where([d], d.attempts < @max_attempts and d.inserted_at >= ^cutoff)
     |> where([d], not is_nil(d.activity_body))
-    # A row marked "retrying" is in flight; only pick it up again if it has
-    # been stuck there (the node restarted mid-send).
-    |> where(
-      [d],
-      d.status == "failed" or (d.status == "retrying" and d.updated_at < ^stuck_before)
-    )
+    |> where(^dynamic(^failed or ^stuck))
+    |> where([d], ^not_blocked(CircuitBreaker.blocked_domains()))
+    |> order_by([d], asc: d.inserted_at)
+    |> limit(@sweep_batch)
     |> Repo.all()
-    |> Enum.reject(&blocked_inbox?(&1, blocked))
-    |> Enum.filter(&(transient_error?(&1.error) and eligible_for_retry?(&1, now)))
-    |> Enum.each(&retry_delivery/1)
+    |> Enum.each(fn delivery ->
+      if obsolete?(delivery) do
+        retire(delivery, "Obsolete: overtaken by a later delete or undo")
+      else
+        delivery |> Delivery.changeset(%{status: "pending"}) |> Repo.update()
+      end
+    end)
   end
 
-  defp retry_delivery(%Delivery{} = delivery) do
-    case Hybridsocial.Accounts.get_identity(delivery.actor_id) do
-      nil ->
-        retire(delivery, "Actor not found")
+  # Too late to be worth sending, so don't leave them looking like live work.
+  defp give_up_on_old(cutoff, stuck_before) do
+    Delivery
+    |> where([d], d.status in ["pending", "retrying"])
+    |> where([d], d.inserted_at < ^cutoff and d.updated_at < ^stuck_before)
+    |> Repo.update_all(
+      set: [status: "failed", error: "Not sent in time", updated_at: DateTime.utc_now()]
+    )
+  end
 
-      identity ->
-        if obsolete?(delivery) do
-          retire(delivery, "Obsolete: overtaken by a later delete or undo")
-        else
-          # force: bump updated_at even for a stuck row already "retrying",
-          # so the next sweep sees it as in flight, not stuck again.
-          {:ok, delivery} =
-            delivery |> Delivery.changeset(%{status: "retrying"}) |> Repo.update(force: true)
+  defp oldest_to_send(now), do: DateTime.add(now, -retry_window_hours() * 3600, :second)
 
-          queue_delivery(delivery.activity_body, delivery, identity)
-        end
-    end
+  # A peer that was down or busy. Any other answer refused the activity itself.
+  defp transient_error do
+    dynamic(
+      [d],
+      (like(d.error, "Connection error:%") or like(d.error, "Skipped:%") or
+         like(d.error, "HTTP 5%") or like(d.error, "HTTP 408:%") or like(d.error, "HTTP 429:%")) and
+        not like(d.error, "HTTP 501:%")
+    )
+  end
+
+  defp backoff_elapsed(now) do
+    @backoff_schedule
+    |> Enum.with_index()
+    |> Enum.reduce(dynamic([d], is_nil(d.last_attempt_at)), fn {seconds, attempts}, acc ->
+      due = DateTime.add(now, -seconds, :second)
+      dynamic([d], ^acc or (d.attempts == ^attempts and d.last_attempt_at <= ^due))
+    end)
+  end
+
+  defp not_blocked(domains) do
+    domains = MapSet.to_list(domains)
+
+    dynamic(
+      [d],
+      fragment("split_part(split_part(?, '/', 3), ':', 1)", d.target_inbox) not in ^domains
+    )
+  end
+
+  @doc """
+  Takes up to `limit` queued deliveries to send now, oldest first. They're
+  marked "retrying", so that no other node takes them too.
+  """
+  def claim_pending(limit) do
+    cutoff = oldest_to_send(DateTime.utc_now())
+
+    {:ok, deliveries} =
+      Repo.transaction(fn ->
+        ids =
+          Delivery
+          |> where([d], d.status == "pending" and d.inserted_at >= ^cutoff)
+          |> where([d], not is_nil(d.activity_body))
+          |> order_by([d], asc: d.inserted_at)
+          |> limit(^limit)
+          |> lock("FOR UPDATE SKIP LOCKED")
+          |> select([d], d.id)
+          |> Repo.all()
+
+        {_count, rows} =
+          Delivery
+          |> where([d], d.id in ^ids)
+          |> select([d], d)
+          |> Repo.update_all(set: [status: "retrying", updated_at: DateTime.utc_now()])
+
+        rows
+      end)
+
+    deliveries
   end
 
   # Parked for good: attempts at the cap keeps the sweep from picking it up.
@@ -322,27 +381,6 @@ defmodule Hybridsocial.Federation.Publisher do
     |> Delivery.changeset(%{status: "failed", error: reason, attempts: @max_attempts})
     |> Repo.update()
   end
-
-  defp blocked_inbox?(%Delivery{target_inbox: inbox}, blocked) do
-    case Hybridsocial.Federation.ActivityMapper.extract_domain(inbox) do
-      nil -> false
-      domain -> MapSet.member?(blocked, domain)
-    end
-  end
-
-  @doc false
-  def transient_error?("Connection error:" <> _), do: true
-  def transient_error?("Skipped:" <> _), do: true
-
-  def transient_error?("HTTP " <> rest) do
-    case Integer.parse(rest) do
-      {501, _} -> false
-      {status, _} -> status >= 500 or status in [408, 429]
-      :error -> false
-    end
-  end
-
-  def transient_error?(_), do: false
 
   defp obsolete?(%Delivery{activity_body: body} = delivery) do
     activity_id = body["id"]
@@ -408,40 +446,49 @@ defmodule Hybridsocial.Federation.Publisher do
     end
   end
 
-  defp queue_delivery(activity, delivery, identity) do
-    # Deliver directly via Task.Supervisor for reliability
-    Logger.info("Federation delivery queued for #{delivery.target_inbox}")
+  # Longer than this in the queue, and the activity may have been overtaken.
+  @recheck_after_seconds 60
 
-    Hybridsocial.Federation.deliver_async(fn ->
-      process_delivery(activity, delivery, identity)
-    end)
+  @doc "Sends one claimed delivery and records how it went."
+  def process_delivery(%Delivery{} = delivery) do
+    # Not `Accounts.get_identity/1`: a deleted account still says goodbye.
+    identity = Repo.get(Identity, delivery.actor_id)
+    waited = DateTime.diff(DateTime.utc_now(), delivery.inserted_at)
+
+    cond do
+      is_nil(identity) ->
+        retire(delivery, "Actor not found")
+
+      waited > @recheck_after_seconds and obsolete?(delivery) ->
+        retire(delivery, "Obsolete: overtaken by a later delete or undo")
+
+      true ->
+        delivery.activity_body
+        |> deliver(delivery.target_inbox, identity)
+        |> record_result(delivery)
+    end
   end
 
-  defp process_delivery(activity, delivery, identity) do
-    case deliver(activity, delivery.target_inbox, identity) do
-      {:ok, _status} ->
-        delivery
-        |> Delivery.changeset(%{
-          status: "delivered",
-          attempts: delivery.attempts + 1,
-          last_attempt_at: DateTime.utc_now(),
-          duration_ms: last_delivery_duration_ms()
-        })
-        |> Repo.update()
+  defp record_result(result, delivery) do
+    outcome =
+      case result do
+        {:ok, _status} ->
+          %{status: "delivered"}
 
-      {:error, error} ->
-        Logger.warning("Delivery failed to #{delivery.target_inbox}: #{error}")
+        {:error, error} ->
+          Logger.warning("Delivery failed to #{delivery.target_inbox}: #{error}")
+          %{status: "failed", error: to_string(error)}
+      end
 
-        delivery
-        |> Delivery.changeset(%{
-          status: "failed",
-          error: to_string(error),
-          attempts: delivery.attempts + 1,
-          last_attempt_at: DateTime.utc_now(),
-          duration_ms: last_delivery_duration_ms()
-        })
-        |> Repo.update()
-    end
+    delivery
+    |> Delivery.changeset(
+      Map.merge(outcome, %{
+        attempts: delivery.attempts + 1,
+        last_attempt_at: DateTime.utc_now(),
+        duration_ms: last_delivery_duration_ms()
+      })
+    )
+    |> Repo.update()
   end
 
   defp get_follower_inboxes(identity_id) do
@@ -557,18 +604,5 @@ defmodule Hybridsocial.Federation.Publisher do
         [hd(urls)]
       end
     end)
-  end
-
-  defp eligible_for_retry?(%{last_attempt_at: nil}, _now), do: true
-
-  defp eligible_for_retry?(%{attempts: attempts, last_attempt_at: last_attempt}, now) do
-    if attempts >= @max_attempts do
-      false
-    else
-      backoff_index = min(attempts, length(@backoff_schedule) - 1)
-      backoff_seconds = Enum.at(@backoff_schedule, backoff_index)
-      next_attempt = DateTime.add(last_attempt, backoff_seconds, :second)
-      DateTime.compare(now, next_attempt) != :lt
-    end
   end
 end

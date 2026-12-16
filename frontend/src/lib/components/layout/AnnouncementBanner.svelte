@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { browser } from '$app/environment';
+  import { get } from 'svelte/store';
   import { t } from '$lib/stores/i18n.js';
+  import { isLoggedIn } from '$lib/stores/auth.js';
   import type { Announcement } from '$lib/api/types.js';
 
   const DISMISSED_KEY = 'hybridsocial_dismissed_announcements';
@@ -37,7 +39,13 @@
     const next = new Set(dismissedIds);
     next.add(id);
     dismissedIds = next;
+    // Kept here too: visitors have no account, and the request may fail.
     saveDismissed(next);
+    if (get(isLoggedIn)) {
+      import('$lib/api/announcements.js')
+        .then(({ dismissAnnouncement }) => dismissAnnouncement(id))
+        .catch(() => {});
+    }
   }
 
   onMount(async () => {

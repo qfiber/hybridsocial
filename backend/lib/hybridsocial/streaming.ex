@@ -7,21 +7,37 @@ defmodule Hybridsocial.Streaming do
   alias Phoenix.PubSub
 
   @pubsub Hybridsocial.PubSub
+  @nats_subject "live.events"
+  # Followers per NATS message, to stay well under its 1 MB limit.
+  @topics_per_message 5_000
 
   def broadcast_post(post) do
     event = %{event: "update", payload: post}
     visibility = post[:visibility] || post["visibility"]
+    author_id = author_id_from(post)
+    group_id = post[:group_id] || post["group_id"]
 
-    tags = post[:tags] || post["tags"] || []
-    hidden? = Hybridsocial.Moderation.any_hashtag_hidden?(tag_names(tags))
+    tags = tag_names(post[:tags] || post["tags"] || [])
+    hidden? = Hybridsocial.Moderation.any_hashtag_hidden?(tags)
 
     # A post carrying a hidden hashtag still reaches its author and followers,
     # but must not arrive on public streams after being filtered from the feeds.
-    unless hidden?, do: maybe_broadcast_public(event, visibility)
-    maybe_broadcast_author_and_followers(event, author_id_from(post), visibility)
-    maybe_broadcast_group(event, post[:group_id] || post["group_id"])
-    # Anyone can open a hashtag stream. Same rule as the hashtag timeline.
-    if visibility == "public" and not hidden?, do: broadcast_tags(event, tags)
+    # Public + unlisted land on the explore/public stream. Anyone can open a
+    # hashtag stream, so those take the same rule as the hashtag timeline.
+    public = if visibility in ["public", "unlisted"] and not hidden?, do: ["timeline:public"]
+    tagged = if visibility == "public" and not hidden?, do: Enum.map(tags, &"hashtag:#{&1}")
+
+    broadcast(
+      List.wrap(public) ++
+        List.wrap(tagged) ++
+        if(author_id, do: ["user:#{author_id}"], else: []) ++
+        if(group_id, do: ["group:#{group_id}"], else: []),
+      event
+    )
+
+    # Direct posts reach the recipient another way.
+    if author_id && visibility in ["public", "unlisted", "followers"],
+      do: async(fn -> fan_out_to_followers(author_id, event) end)
 
     :ok
   end
@@ -34,15 +50,6 @@ defmodule Hybridsocial.Streaming do
 
   defp tag_names(_), do: []
 
-  # Public + unlisted land on the explore/public stream; followers
-  # and direct posts do not.
-  defp maybe_broadcast_public(event, visibility) when visibility in ["public", "unlisted"] do
-    local_broadcast("timeline:public", event)
-    nats_publish("events.timeline.public", event)
-  end
-
-  defp maybe_broadcast_public(_event, _visibility), do: :ok
-
   # Author id may arrive flat (account_id) or nested (account.id).
   # PostSerializer nests; older call sites passed a flat struct.
   defp author_id_from(post) do
@@ -51,96 +58,84 @@ defmodule Hybridsocial.Streaming do
       post[:identity_id] || post["identity_id"]
   end
 
-  defp maybe_broadcast_author_and_followers(_event, nil, _visibility), do: :ok
-
-  defp maybe_broadcast_author_and_followers(event, author_id, visibility) do
-    # Author's own `user:<id>` topic — they see their own post in
-    # their home stream.
-    local_broadcast("user:#{author_id}", event)
-    nats_publish("events.user.#{author_id}", event)
-
-    # Home-timeline fan-out: broadcast to every accepted follower
-    # so their `user:<follower_id>` SSE stream picks the post up
-    # and shows the "N new posts" banner. Skip direct posts (they
-    # reach the recipient via broadcast_dm / the direct stream).
-    if visibility in ["public", "unlisted", "followers"] do
-      fan_out_to_followers(author_id, event)
-    end
-  end
-
-  defp maybe_broadcast_group(_event, nil), do: :ok
-
-  defp maybe_broadcast_group(event, group_id) do
-    local_broadcast("group:#{group_id}", event)
-    nats_publish("events.group.#{group_id}", event)
-  end
-
-  defp broadcast_tags(event, tags) when is_list(tags) do
-    Enum.each(tags, fn tag ->
-      tag_name = if is_map(tag), do: tag["name"] || tag[:name], else: tag
-      local_broadcast("hashtag:#{tag_name}", event)
-      nats_publish("events.hashtag.#{tag_name}", event)
-    end)
-  end
-
-  defp broadcast_tags(_event, _), do: :ok
-
-  # Publishes the post event to every accepted follower's personal
-  # user:<id> topic. Runs inline — O(F) local PubSub sends per new
-  # post, one NATS publish to a topic the bridge will fan out on
-  # other nodes. Safe to call from a hot path since PubSub.broadcast
-  # is just an ETS lookup + message send.
+  # Every local follower's own stream picks the post up and shows the
+  # "N new posts" banner. Remote followers have no stream here.
   defp fan_out_to_followers(author_id, event) do
     import Ecto.Query
 
-    follower_ids =
-      from(f in Hybridsocial.Social.Follow,
-        where: f.followee_id == ^author_id and f.status == :accepted,
-        select: f.follower_id
-      )
-      |> Hybridsocial.Repo.all()
-
-    Enum.each(follower_ids, fn follower_id ->
-      local_broadcast("user:#{follower_id}", event)
-      nats_publish("events.user.#{follower_id}", event)
-    end)
+    from(f in Hybridsocial.Social.Follow,
+      join: i in assoc(f, :follower),
+      where: f.followee_id == ^author_id and f.status == :accepted and i.is_local == true,
+      select: f.follower_id
+    )
+    |> Hybridsocial.Repo.all()
+    |> Enum.map(&"user:#{&1}")
+    |> Enum.chunk_every(@topics_per_message)
+    |> Enum.each(&broadcast(&1, event))
   end
 
   def broadcast_notification(notification) do
     user_id = notification[:account_id] || notification["account_id"]
 
-    if user_id do
-      event = %{event: "notification", payload: notification}
-      local_broadcast("user:#{user_id}", event)
-      nats_publish("events.user.#{user_id}", event)
+    if user_id,
+      do: broadcast(["user:#{user_id}"], %{event: "notification", payload: notification})
+
+    :ok
+  end
+
+  def broadcast_delete(post_id),
+    do: broadcast(["timeline:public"], %{event: "delete", payload: post_id})
+
+  def broadcast_dm(conversation_id, message),
+    do: broadcast(["direct:#{conversation_id}"], %{event: "conversation", payload: message})
+
+  # One NATS message for all the topics, so a post is encoded once however many
+  # people follow its author.
+  defp broadcast(topics, event) do
+    Enum.each(topics, &PubSub.broadcast(@pubsub, &1, event))
+
+    Hybridsocial.Nats.publish(
+      @nats_subject,
+      Map.merge(event, %{topics: topics, node: node(), instance: instance()})
+    )
+
+    :ok
+  rescue
+    # An event other nodes miss must not fail the post.
+    _ -> :ok
+  end
+
+  @doc "The NATS subject that live events travel on."
+  def nats_subject, do: @nats_subject
+
+  @doc """
+  Hands an event from another node to the streams open on this one. This node's
+  own come back from NATS as well, and a connected Erlang node's already came
+  through PubSub: those are dropped.
+  """
+  def receive_remote(%{"topics" => topics, "event" => event, "payload" => payload} = message) do
+    unless message["instance"] == instance() or
+             message["node"] in Enum.map(Node.list(), &to_string/1) do
+      Enum.each(topics, &PubSub.local_broadcast(@pubsub, &1, %{event: event, payload: payload}))
     end
 
     :ok
   end
 
-  def broadcast_delete(post_id) do
-    event = %{event: "delete", payload: post_id}
-    local_broadcast("timeline:public", event)
-    nats_publish("events.timeline.public", event)
-    :ok
+  def receive_remote(_message), do: :ok
+
+  # Tells running copies apart, as they may all have the same node name.
+  defp instance, do: :persistent_term.get({__MODULE__, :instance}, nil)
+
+  @doc "Called once, at start-up."
+  def name_instance do
+    :persistent_term.put({__MODULE__, :instance}, Ecto.UUID.generate())
   end
 
-  def broadcast_dm(conversation_id, message) do
-    event = %{event: "conversation", payload: message}
-    local_broadcast("direct:#{conversation_id}", event)
-    nats_publish("events.direct.#{conversation_id}", event)
-    :ok
-  end
-
-  # Local PubSub (same node)
-  defp local_broadcast(topic, event) do
-    PubSub.broadcast(@pubsub, topic, event)
-  end
-
-  # NATS (cross-node) — fire and forget, non-blocking
-  defp nats_publish(subject, event) do
-    Hybridsocial.Nats.publish(subject, event)
-  rescue
-    _ -> :ok
+  # In test, run in the caller, whose sandbox connection this needs.
+  if Mix.env() == :test do
+    defp async(fun), do: fun.()
+  else
+    defp async(fun), do: Task.Supervisor.start_child(Hybridsocial.TaskSupervisor, fun)
   end
 end

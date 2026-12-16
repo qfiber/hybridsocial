@@ -266,7 +266,11 @@
       confirmPassword = '';
       setTimeout(() => { passwordSaved = false; }, 3000);
     } catch (e) {
-      passwordError = e instanceof Error ? e.message : translate('settings.security_password_failed');
+      const body = (e as { body?: { error?: string; details?: { password?: string[] } } })?.body;
+      passwordError =
+        body?.error === 'auth.invalid_password'
+          ? translate('settings.security_wrong_password')
+          : body?.details?.password?.[0] ?? translate('settings.security_password_failed');
     } finally {
       passwordSaving = false;
     }

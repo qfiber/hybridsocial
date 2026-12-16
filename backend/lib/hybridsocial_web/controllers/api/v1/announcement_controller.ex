@@ -1,37 +1,27 @@
 defmodule HybridsocialWeb.Api.V1.AnnouncementController do
   use HybridsocialWeb, :controller
-  import Ecto.Query
 
+  alias Hybridsocial.Admin.Announcement
+
+  @doc "Current announcements, without those the signed-in account dismissed."
   def index(conn, _params) do
-    announcements =
-      try do
-        now = DateTime.utc_now()
+    viewer_id = conn.assigns[:current_identity] && conn.assigns.current_identity.id
 
-        # Explicit ::text cast on id — querying a table-string (not a
-        # schema) means Ecto returns the uuid column as a raw 16-byte
-        # binary, which Jason refuses to encode. Casting to text makes
-        # the payload safely serializable.
-        from(a in "announcements",
-          where: a.published == true,
-          where: is_nil(a.starts_at) or a.starts_at <= ^now,
-          where: is_nil(a.ends_at) or a.ends_at >= ^now,
-          select: %{
-            id: fragment("?::text", a.id),
-            content: a.content,
-            starts_at: a.starts_at,
-            ends_at: a.ends_at
-          },
-          order_by: [desc: a.inserted_at]
-        )
-        |> Hybridsocial.Repo.all()
-      rescue
-        _ -> []
+    json(
+      conn,
+      for a <- Announcement.list_current(viewer_id) do
+        Map.take(a, [:id, :content, :starts_at, :ends_at])
       end
-
-    json(conn, announcements)
+    )
   end
 
-  def dismiss(conn, %{"id" => _id}) do
-    json(conn, %{ok: true})
+  def dismiss(conn, %{"id" => id}) do
+    case Announcement.dismiss(id, conn.assigns.current_identity.id) do
+      :ok ->
+        json(conn, %{ok: true})
+
+      {:error, :not_found} ->
+        conn |> put_status(:not_found) |> json(%{error: "announcement.not_found"})
+    end
   end
 end

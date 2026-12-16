@@ -52,6 +52,7 @@ defmodule HybridsocialWeb.Plugs.RequireScope do
     /api/v1/auth/2fa
     /api/v1/auth/webauthn
     /api/v1/auth/sessions
+    /api/v1/auth/password
     /api/v1/accounts/delete
     /api/v1/accounts/migrate
     /api/v1/accounts/also_known_as

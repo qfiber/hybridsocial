@@ -56,11 +56,17 @@ defmodule HybridsocialWeb.Plugs.RequireConfirmedEmail do
   defp confirmed?(nil), do: false
 
   defp confirmed?(%{id: identity_id}) do
-    # Single column lookup; cheap and runs once per authenticated
-    # request. Cache layer can be added if it shows up in profiles.
-    case Repo.one(from u in User, where: u.identity_id == ^identity_id, select: u.confirmed_at) do
-      nil -> false
-      %DateTime{} -> true
-    end
+    key = "email_confirmed:#{identity_id}"
+
+    # Only "confirmed" is kept: nothing takes it back, and whoever just
+    # confirmed shouldn't have to wait.
+    Hybridsocial.Cache.get(key) == true or
+      (confirmed_in_db?(identity_id) and Hybridsocial.Cache.set(key, true, 300) == :ok)
+  end
+
+  defp confirmed_in_db?(identity_id) do
+    Repo.exists?(
+      from u in User, where: u.identity_id == ^identity_id and not is_nil(u.confirmed_at)
+    )
   end
 end

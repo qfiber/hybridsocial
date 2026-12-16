@@ -40,7 +40,7 @@ defmodule Hybridsocial.Federation.PublisherRetryTest do
   test "re-queues a transient failure whose backoff has elapsed", %{actor: actor} do
     d = delivery!(actor, %{})
     Publisher.retry_failed_deliveries()
-    assert reload(d).status == "retrying"
+    assert reload(d).status == "pending"
   end
 
   test "leaves a peer's 4xx refusal alone", %{actor: actor} do
@@ -119,33 +119,56 @@ defmodule Hybridsocial.Federation.PublisherRetryTest do
   end
 
   test "picks a stuck in-flight row back up, but not a fresh one", %{actor: actor} do
-    stuck = delivery!(actor, %{status: "retrying", updated_at: ago(3600)})
+    # Cut off on its first try, so without an error yet.
+    stuck = delivery!(actor, %{status: "retrying", error: nil, updated_at: ago(3600)})
     fresh = delivery!(actor, %{status: "retrying", updated_at: ago(30)})
     Publisher.retry_failed_deliveries()
-    assert reload(stuck).status == "retrying" and reload(stuck).updated_at != stuck.updated_at
+    assert reload(stuck).status == "pending"
     assert reload(fresh).updated_at == fresh.updated_at
   end
 
-  test "transient_error?/1 classifies what a retry can fix" do
-    for e <- [
-          "Connection error: :timeout",
-          "Skipped: instance circuit open",
-          "HTTP 503: x",
-          "HTTP 500: x",
-          "HTTP 429: x",
-          "HTTP 408: x"
-        ],
-        do: assert(Publisher.transient_error?(e), e)
+  test "retries only what a retry can fix", %{actor: actor} do
+    sweep = fn errors ->
+      rows = for e <- errors, do: delivery!(actor, %{error: e})
+      Publisher.retry_failed_deliveries()
+      for d <- rows, uniq: true, do: reload(d).status
+    end
 
-    for e <- [
-          "HTTP 400: x",
-          "HTTP 403: x",
-          "HTTP 404: x",
-          "HTTP 410: x",
-          "HTTP 501: x",
-          "Obsolete",
-          nil
-        ],
-        do: refute(Publisher.transient_error?(e), inspect(e))
+    assert ["pending"] ==
+             sweep.([
+               "Connection error: :timeout",
+               "Skipped: instance circuit open",
+               "HTTP 503: x",
+               "HTTP 500: x",
+               "HTTP 429: x",
+               "HTTP 408: x"
+             ])
+
+    assert ["failed"] ==
+             sweep.([
+               "HTTP 400: x",
+               "HTTP 403: x",
+               "HTTP 404: x",
+               "HTTP 410: x",
+               "HTTP 501: x",
+               "Obsolete",
+               nil
+             ])
+  end
+
+  test "a claimed delivery isn't handed out twice, nor one too old to send", %{actor: actor} do
+    old = ago(3 * 86_400)
+    expired = delivery!(actor, %{status: "pending", inserted_at: old, updated_at: old})
+    first = delivery!(actor, %{status: "pending", attempts: 0, inserted_at: ago(20)})
+    second = delivery!(actor, %{status: "pending", attempts: 0, inserted_at: ago(10)})
+
+    assert [%{id: id}] = Publisher.claim_pending(1)
+    assert id == first.id
+    assert [%{id: id}] = Publisher.claim_pending(5)
+    assert id == second.id
+    assert Publisher.claim_pending(5) == []
+
+    Publisher.retry_failed_deliveries()
+    assert reload(expired).status == "failed"
   end
 end

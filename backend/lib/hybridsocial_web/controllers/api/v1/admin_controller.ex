@@ -332,8 +332,7 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
       app_connected: app_connected,
       note:
         if(app_connected,
-          do:
-            "NATS connected. JetStream handling federation delivery, real-time streaming, and background jobs.",
+          do: "NATS connected. Carrying live events between servers.",
           else: "NATS server running. Application connecting..."
         )
     }

@@ -103,7 +103,7 @@ defmodule Hybridsocial.Federation.DeadLetters do
       # Bump the row to retrying so concurrent admin clicks don't
       # double-fire. attempts increments so the audit trail still
       # makes sense; we don't reset to zero — the failures happened.
-      {:ok, _} =
+      {:ok, delivery} =
         delivery
         |> Delivery.changeset(%{
           status: "retrying",

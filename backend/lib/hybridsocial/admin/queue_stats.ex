@@ -1,7 +1,7 @@
 defmodule Hybridsocial.Admin.QueueStats do
   @moduledoc "Collect stats about background job processing."
 
-  @doc "Get stats from NATS JetStream and Task supervisors."
+  @doc "Get stats from NATS and Task supervisors."
   def get_stats do
     nats_stats = get_nats_stats()
     task_stats = get_task_stats()
@@ -39,6 +39,7 @@ defmodule Hybridsocial.Admin.QueueStats do
     workers = [
       {"IndexWorker", Hybridsocial.Search.IndexWorker},
       {"SignalWorker", Hybridsocial.Feeds.SignalWorker},
+      {"DeliveryWorker", Hybridsocial.Federation.DeliveryWorker},
       {"ExpirationWorker", Hybridsocial.Federation.ActivityExpirationWorker}
     ]
 

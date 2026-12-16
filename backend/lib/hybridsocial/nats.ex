@@ -1,7 +1,7 @@
 defmodule Hybridsocial.Nats do
   @moduledoc """
   NATS connection manager. Provides convenience functions for publishing
-  messages to NATS core and JetStream subjects.
+  messages to NATS subjects. Nothing is stored: who isn't listening misses them.
   Falls back gracefully when NATS is unavailable.
   """
 
@@ -44,25 +44,6 @@ defmodule Hybridsocial.Nats do
           {:error, reason}
       end
     else
-      {:error, :not_connected}
-    end
-  end
-
-  @doc "Publish a message to a JetStream stream subject (persistent)."
-  def js_publish(subject, data) when is_binary(subject) do
-    payload = encode(data)
-
-    if connected?() do
-      case Gnat.pub(@connection_name, subject, payload) do
-        :ok ->
-          :ok
-
-        {:error, reason} ->
-          Logger.warning("NATS JetStream publish failed on #{subject}: #{inspect(reason)}")
-          {:error, reason}
-      end
-    else
-      Logger.warning("NATS not connected, cannot publish to #{subject}")
       {:error, :not_connected}
     end
   end
