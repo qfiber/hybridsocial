@@ -88,4 +88,32 @@ defmodule Hybridsocial.CacheTest do
       assert Cache.get("test:keep") == 3
     end
   end
+
+  describe "fetch/3" do
+    test "does the work once for everyone who asks at the same time" do
+      key = "fetch-test:#{System.unique_integer()}"
+      test = self()
+
+      work = fn ->
+        send(test, :worked)
+        Process.sleep(150)
+        "value"
+      end
+
+      results =
+        1..5
+        |> Enum.map(fn _ -> Task.async(fn -> Cache.fetch(key, 60, work) end) end)
+        |> Task.await_many()
+
+      assert results == List.duplicate("value", 5)
+      assert_received :worked
+      refute_received :worked
+    end
+
+    test "lets the next one try when the work fails" do
+      key = "fetch-test:#{System.unique_integer()}"
+      assert_raise RuntimeError, fn -> Cache.fetch(key, 60, fn -> raise "no" end) end
+      assert Cache.fetch(key, 60, fn -> "value" end) == "value"
+    end
+  end
 end

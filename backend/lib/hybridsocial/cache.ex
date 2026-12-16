@@ -42,6 +42,54 @@ defmodule Hybridsocial.Cache do
     :ok
   end
 
+  # Longer than the work should take; only matters if its node dies meanwhile.
+  @lock_ms 30_000
+  @wait_ms 100
+  @max_waits 100
+
+  @doc "The cached value, or what `fun` returns, which is then cached."
+  def fetch(key, ttl_seconds, fun) do
+    get(key) ||
+      once(key, fn -> get(key) end, fn ->
+        value = fun.()
+        set(key, value, ttl_seconds)
+        value
+      end)
+  end
+
+  @doc """
+  Does `work` once for everyone who asks for `name` at the same time, on any
+  node. The others wait for `done` to return something, for 10 seconds at most;
+  then, or when the cache is away, they do the work themselves.
+  """
+  def once(name, done, work, waits \\ @max_waits) do
+    lock = prefix("lock:#{name}")
+    token = Base.encode64(:crypto.strong_rand_bytes(9))
+
+    case waits > 0 && command(["SET", lock, token, "NX", "PX", to_string(@lock_ms)]) do
+      {:ok, "OK"} ->
+        try do
+          # It may have been finished just before we took the lock.
+          done.() || work.()
+        after
+          unlock(lock, token)
+        end
+
+      {:ok, nil} ->
+        Process.sleep(@wait_ms)
+        done.() || once(name, done, work, waits - 1)
+
+      _ ->
+        work.()
+    end
+  end
+
+  # Not if it ran out and someone else holds it by now.
+  defp unlock(lock, token) do
+    script = "if redis.call('get', KEYS[1]) == ARGV[1] then redis.call('del', KEYS[1]) end"
+    command(["EVAL", script, "1", lock, token])
+  end
+
   def increment(key, ttl_seconds \\ 60) do
     case command(["INCR", prefix(key)]) do
       {:ok, count} ->

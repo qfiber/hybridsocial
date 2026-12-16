@@ -48,7 +48,7 @@ defmodule HybridsocialWeb.Api.V1.TimelineController do
         if Keyword.get(opts, :algorithm) do
           PostSerializer.serialize_many(entries, current_identity_id: identity_id)
         else
-          serialize_timeline_entries(entries, identity_id)
+          PostSerializer.serialize_entries(entries, current_identity_id: identity_id)
         end
       end)
 
@@ -487,31 +487,9 @@ defmodule HybridsocialWeb.Api.V1.TimelineController do
   # `compute_fun` produces the JSON-ready payload on a miss; anything but
   # the first page (a cursor is present) is never cached.
   defp cached_feed(cache_key, cacheable?, compute_fun) do
-    if cacheable? do
-      case safe_cache_get(cache_key) do
-        nil ->
-          serialized = compute_fun.()
-          safe_cache_set(cache_key, serialized)
-          serialized
-
-        cached ->
-          cached
-      end
-    else
-      compute_fun.()
-    end
-  end
-
-  defp safe_cache_get(key) do
-    Cache.get(key)
-  rescue
-    _ -> nil
-  end
-
-  defp safe_cache_set(key, value) do
-    Cache.set(key, value, @feed_cache_ttl)
-  rescue
-    _ -> :ok
+    if cacheable?,
+      do: Cache.fetch(cache_key, @feed_cache_ttl, compute_fun),
+      else: compute_fun.()
   end
 
   defp first_page?(params) do
@@ -540,18 +518,4 @@ defmodule HybridsocialWeb.Api.V1.TimelineController do
 
   defp entry_id(entry) when is_map(entry), do: entry[:id] || entry["id"]
   defp entry_id(_), do: nil
-
-  # ---------------------------------------------------------------------------
-  # Serialization
-  # ---------------------------------------------------------------------------
-
-  defp serialize_timeline_entries(entries, identity_id) do
-    Enum.map(entries, fn
-      %{type: :post, data: post} ->
-        PostSerializer.serialize(post, current_identity_id: identity_id)
-
-      %{type: :boost, data: boost} ->
-        PostSerializer.serialize_boost(boost, current_identity_id: identity_id)
-    end)
-  end
 end

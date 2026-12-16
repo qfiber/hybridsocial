@@ -140,6 +140,8 @@ defmodule Hybridsocial.Social.Streams do
     query =
       Post
       |> join(:inner, [p], i in Identity, on: i.id == p.identity_id)
+      # First, as it narrows the most: PostgreSQL weighs the order of only 8 joins.
+      |> filter_by_qualifying_video(orientation, min_duration)
       |> where([p], p.visibility == "public")
       |> where([p], is_nil(p.deleted_at))
       |> where([p], p.sensitive == false)
@@ -152,7 +154,6 @@ defmodule Hybridsocial.Social.Streams do
       |> Hybridsocial.Feeds.Visibility.apply_blocked_hashtag_filter()
       |> apply_viewer_blocks(viewer_id)
       |> maybe_apply_locality(include_federated)
-      |> filter_by_qualifying_video(orientation, min_duration)
       |> apply_search(search)
       |> apply_cursor_filters(opts)
       |> apply_sort(Keyword.get(opts, :sort), Keyword.fetch!(opts, :trending_decay))

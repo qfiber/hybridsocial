@@ -162,17 +162,23 @@ defmodule Hybridsocial.Auth.RBAC do
   end
 
   @doc "Get all active role names for an identity."
-  def get_roles(identity_id) do
+  def get_roles(identity_id), do: Map.get(get_roles_many([identity_id]), identity_id, [])
+
+  @doc "The same for several identities, by their id. Those without any are left out."
+  def get_roles_many([]), do: %{}
+
+  def get_roles_many(identity_ids) do
     now = DateTime.utc_now()
 
     from(ir in IdentityRole,
       join: r in Role,
       on: ir.role_id == r.id,
-      where: ir.identity_id == ^identity_id,
+      where: ir.identity_id in ^identity_ids,
       where: is_nil(ir.expires_at) or ir.expires_at > ^now,
-      select: r.name
+      select: {ir.identity_id, r.name}
     )
     |> Repo.all()
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
   @doc "Get all active permissions for an identity (flat list of names)."

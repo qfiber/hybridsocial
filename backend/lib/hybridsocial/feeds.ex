@@ -10,8 +10,6 @@ defmodule Hybridsocial.Feeds do
   alias Hybridsocial.Social.{Post, Follow, Block, Boost, List, ListMember}
   alias Hybridsocial.Feeds.Visibility
   alias Hybridsocial.Feeds.AlgorithmResolver
-  alias Hybridsocial.Feeds.Algorithms.Chronological
-  alias Hybridsocial.Cache.FeedCache
 
   @default_limit 20
   @max_limit 40
@@ -34,25 +32,7 @@ defmodule Hybridsocial.Feeds do
     * `:since_id` - return posts with id greater than this value (newest first)
   """
   def home_timeline(identity_id, opts \\ []) do
-    algorithm = AlgorithmResolver.impl(opts)
-
-    # The cache is one slot per identity, so it can hold only one algorithm's
-    # page. Sharing it served Latest's posts on Top's first page, and Top's
-    # cursor then didn't resolve. The controller caches each algorithm's
-    # serialized page under its own key.
-    if algorithm == Chronological and cacheable?(opts) do
-      case safe_cache_get(fn -> FeedCache.get_home_timeline(identity_id) end) do
-        nil ->
-          result = algorithm.home_feed(identity_id, opts)
-          safe_cache_set(fn -> FeedCache.set_home_timeline(identity_id, result) end)
-          result
-
-        cached ->
-          cached
-      end
-    else
-      algorithm.home_feed(identity_id, opts)
-    end
+    AlgorithmResolver.impl(opts).home_feed(identity_id, opts)
   end
 
   # ---------------------------------------------------------------------------
@@ -80,8 +60,6 @@ defmodule Hybridsocial.Feeds do
     # "trending" routes through the shared Trending algorithm (Explore's
     # precomputed Trending feed, viewer-filtered on read), the same feed Home's
     # "Top" uses, scoped to local authors when opts carries `local_only: true`.
-    # Bypasses the chronological FeedCache; the controller caches the
-    # serialized page under a sort-specific key.
     case Keyword.get(opts, :sort) do
       "trending" ->
         Hybridsocial.Feeds.Algorithms.Trending.home_feed(Keyword.get(opts, :viewer_id), opts)
@@ -92,31 +70,6 @@ defmodule Hybridsocial.Feeds do
   end
 
   defp public_timeline_chrono(opts) do
-    local_only = Keyword.get(opts, :local_only, true)
-    newest? = Keyword.get(opts, :sort) in [nil, "newest"]
-
-    # Only the default (newest + local_only) path is cached — the cache key is a
-    # single "feed:public" slot, so mixing in oldest-first or non-local results
-    # would poison the local tab for everyone. Anonymous requests see a different
-    # feed, without locked accounts, so they stay out of the slot in both directions.
-    anonymous? = is_nil(Keyword.get(opts, :viewer_id))
-
-    if newest? and local_only and cacheable?(opts) and not anonymous? do
-      case safe_cache_get(fn -> FeedCache.get_public_timeline() end) do
-        nil ->
-          result = fetch_public_timeline(opts)
-          safe_cache_set(fn -> FeedCache.set_public_timeline(result) end)
-          result
-
-        cached ->
-          cached
-      end
-    else
-      fetch_public_timeline(opts)
-    end
-  end
-
-  defp fetch_public_timeline(opts) do
     limit = parse_limit(opts)
     include_replies = Keyword.get(opts, :include_replies, false)
     local_only = Keyword.get(opts, :local_only, true)
@@ -250,7 +203,10 @@ defmodule Hybridsocial.Feeds do
           Boost
           |> where([b], b.identity_id == ^identity_id)
           |> where([b], is_nil(b.deleted_at))
-          |> join(:inner, [b], p in Post, on: b.post_id == p.id and is_nil(p.deleted_at))
+          |> join(:inner, [b], p in Post,
+            as: :boosted,
+            on: b.post_id == p.id and is_nil(p.deleted_at)
+          )
           |> Visibility.apply_boost_suspension_filter()
           |> exclude_boosts_of_locked(viewer_id)
           |> apply_boost_cursor_filters(opts)
@@ -761,29 +717,6 @@ defmodule Hybridsocial.Feeds do
     Block
     |> where([b], b.blocker_id == ^account_id and b.blocked_id == ^viewer_id)
     |> Repo.exists?()
-  end
-
-  # Cache is only used for first-page loads (no cursor params).
-  defp cacheable?(opts) do
-    is_nil(Keyword.get(opts, :max_id)) and
-      is_nil(Keyword.get(opts, :min_id)) and
-      is_nil(Keyword.get(opts, :since_id))
-  end
-
-  defp safe_cache_get(fun) do
-    try do
-      fun.()
-    rescue
-      _ -> nil
-    end
-  end
-
-  defp safe_cache_set(fun) do
-    try do
-      fun.()
-    rescue
-      _ -> :ok
-    end
   end
 
   @doc """

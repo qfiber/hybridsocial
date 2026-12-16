@@ -207,6 +207,24 @@ defmodule Hybridsocial.Social do
     |> Repo.all()
   end
 
+  @doc "`{followers, following}` of each identity, by id."
+  def follow_counts(identity_ids) do
+    count = fn field ->
+      from(f in Follow,
+        where: field(f, ^field) in ^identity_ids and f.status == :accepted,
+        group_by: field(f, ^field),
+        select: {field(f, ^field), count()}
+      )
+      |> Repo.all()
+      |> Map.new()
+    end
+
+    followers = count.(:followee_id)
+    following = count.(:follower_id)
+
+    Map.new(identity_ids, &{&1, {Map.get(followers, &1, 0), Map.get(following, &1, 0)}})
+  end
+
   def followers_count(identity_id) do
     Follow
     |> where([f], f.followee_id == ^identity_id and f.status == :accepted)
@@ -462,10 +480,16 @@ defmodule Hybridsocial.Social do
 
   # --- Blocked & Muted account lists ---
 
+  # shortcut: the newest 1000, as neither the website nor the app loads these in
+  # pages. Page them when someone blocks more.
+  @max_listed 1000
+
   def blocked_accounts(identity_id) do
     Block
     |> where([b], b.blocker_id == ^identity_id)
     |> join(:inner, [b], i in Hybridsocial.Accounts.Identity, on: i.id == b.blocked_id)
+    |> order_by([b], desc: b.inserted_at)
+    |> limit(@max_listed)
     |> select([b, i], i)
     |> Repo.all()
   end
@@ -474,6 +498,8 @@ defmodule Hybridsocial.Social do
     Mute
     |> where([m], m.muter_id == ^identity_id)
     |> join(:inner, [m], i in Hybridsocial.Accounts.Identity, on: i.id == m.muted_id)
+    |> order_by([m], desc: m.inserted_at)
+    |> limit(@max_listed)
     |> select([m, i], i)
     |> Repo.all()
   end

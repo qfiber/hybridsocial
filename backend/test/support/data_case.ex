@@ -44,6 +44,18 @@ defmodule Hybridsocial.DataCase do
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
   end
 
+  @doc "How many queries `fun` makes from this process."
+  def count_queries(fun) do
+    counter = :counters.new(1, [])
+    test = self()
+    handler = fn _, _, _, _ -> if self() == test, do: :counters.add(counter, 1, 1) end
+
+    :telemetry.attach(counter, [:hybridsocial, :repo, :query], handler, nil)
+    fun.()
+    :telemetry.detach(counter)
+    :counters.get(counter, 1)
+  end
+
   @doc """
   A helper that transforms changeset errors into a map of messages.
 

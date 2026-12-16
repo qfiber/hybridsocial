@@ -48,7 +48,7 @@ config :hybridsocial, federation_delivery_enabled: false
 config :hybridsocial, federation_inbox_inline: true
 
 # Tests running side by side share the cache but not the database.
-config :hybridsocial, cache_ip_bans: false
+config :hybridsocial, cache_ip_bans: false, cache_trending_accounts: false
 
 # Use DB 1 for tests to avoid conflicts with dev data
 config :hybridsocial, :valkey_url, "redis://localhost:6379/1"

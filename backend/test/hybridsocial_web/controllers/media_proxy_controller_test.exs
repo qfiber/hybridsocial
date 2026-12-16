@@ -34,6 +34,8 @@ defmodule HybridsocialWeb.MediaProxyControllerTest do
       File.rm_rf!(tmp)
     end)
 
+    # A failed fetch is remembered for a few seconds.
+    Hybridsocial.Cache.flush_pattern("media_proxy:*")
     Config.set("media_proxy_enabled", true)
     {:ok, tmp_dir: tmp}
   end
@@ -60,6 +62,29 @@ defmodule HybridsocialWeb.MediaProxyControllerTest do
     assert content_type =~ "image/png"
     # The uncached download is cleaned up once it's sent.
     assert tmp_files(tmp) == []
+  end
+
+  test "fetches a file once for everyone who asks at the same time", %{conn: conn} do
+    Config.set("media_proxy_cache_enabled", true)
+    test = self()
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      send(test, :fetched)
+      Process.sleep(150)
+
+      conn
+      |> Plug.Conn.put_resp_content_type("image/png", nil)
+      |> Plug.Conn.send_resp(200, @body)
+    end)
+
+    bodies =
+      1..4
+      |> Enum.map(fn _ -> Task.async(fn -> conn |> get(proxy_path()) |> response(200) end) end)
+      |> Task.await_many()
+
+    assert bodies == List.duplicate(@body, 4)
+    assert_received :fetched
+    refute_received :fetched
   end
 
   test "with the cache disabled, honours Range requests", %{conn: conn} do

@@ -454,6 +454,33 @@ defmodule Hybridsocial.MessagingTest do
     end
   end
 
+  describe "list_conversations/1" do
+    test "fills in each conversation, with no more queries for more of them" do
+      me = create_trusted_user("lc_me", "lc_me@example.com")
+
+      talk = fn name ->
+        other = create_trusted_user(name, "#{name}@example.com")
+        {:ok, conv} = Messaging.find_or_create_direct(other.id, me.id)
+        {:ok, _} = Messaging.send_message(conv.id, other.id, %{"content" => "old"})
+        {:ok, _} = Messaging.send_message(conv.id, other.id, %{"content" => "new #{name}"})
+        conv.id
+      end
+
+      first = talk.("lc_one")
+      one = count_queries(fn -> Messaging.list_conversations(me.id) end)
+      {:ok, _} = Messaging.mark_read(first, me.id)
+      second = talk.("lc_two")
+      talk.("lc_three")
+      assert count_queries(fn -> Messaging.list_conversations(me.id) end) == one
+
+      listed = me.id |> Messaging.list_conversations() |> Map.new(&{&1.id, &1})
+      assert {0, "new lc_one"} = {listed[first].unread_count, listed[first].last_message.content}
+
+      assert {2, "new lc_two"} =
+               {listed[second].unread_count, listed[second].last_message.content}
+    end
+  end
+
   describe "unread_count/2" do
     test "counts unread messages" do
       alice = create_trusted_user("uc_alice", "uc_alice@example.com")

@@ -221,12 +221,13 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
       include_suspended: staff?(viewer_id)
     ]
 
-    view = [current_identity_id: viewer_id]
-
     serialized =
       id
       |> Hybridsocial.Social.Posts.boosts_by_identity(opts)
-      |> Enum.map(&HybridsocialWeb.Serializers.PostSerializer.serialize_boost(&1, view))
+      |> Enum.map(&%{type: :boost, data: &1})
+      |> HybridsocialWeb.Serializers.PostSerializer.serialize_entries(
+        current_identity_id: viewer_id
+      )
 
     conn
     |> put_status(:ok)
@@ -389,7 +390,7 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
 
     conn
     |> put_status(:ok)
-    |> Compat.json(Enum.map(identities, &serialize_identity/1), :accounts)
+    |> Compat.json(serialize_identities(identities), :accounts)
   end
 
   def following(conn, %{"id" => id}) do
@@ -400,7 +401,7 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
 
     conn
     |> put_status(:ok)
-    |> Compat.json(Enum.map(identities, &serialize_identity/1), :accounts)
+    |> Compat.json(serialize_identities(identities), :accounts)
   end
 
   # --- Actor Migration ---
@@ -521,17 +522,21 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
     }
   end
 
-  defp serialize_identity(identity, viewer_id \\ nil) do
+  defp serialize_identity(identity, viewer_id),
+    do: [identity] |> serialize_identities(viewer_id) |> hd()
+
+  defp serialize_identities(identities, viewer_id \\ nil) do
+    counts = identities |> Enum.map(& &1.id) |> Social.follow_counts()
+    badges = Hybridsocial.Badges.instance_badges_many(identities)
+    Enum.map(identities, &serialize_identity(&1, viewer_id, counts[&1.id], badges[&1.id]))
+  end
+
+  defp serialize_identity(identity, viewer_id, counts, badges) do
     tier = identity.verification_tier
     own_view = viewer_id != nil and viewer_id == identity.id
     expose_counts = own_view or not Map.get(identity, :hide_follow_counts, false)
 
-    {followers_count, following_count} =
-      if expose_counts do
-        {Social.followers_count(identity.id), Social.following_count(identity.id)}
-      else
-        {nil, nil}
-      end
+    {followers_count, following_count} = if expose_counts, do: counts, else: {nil, nil}
 
     %{
       id: identity.id,
@@ -558,7 +563,7 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
       hide_follow_counts: identity.hide_follow_counts,
       followers_count: followers_count,
       following_count: following_count,
-      badges: Hybridsocial.Badges.instance_badges(identity),
+      badges: badges,
       verification_tier: tier,
       is_verified: Identity.verified?(identity),
       birthday: identity.birthday,
@@ -655,23 +660,21 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
 
   def follow_requests(conn, _params) do
     identity = conn.assigns.current_identity
-    requests = Social.pending_follow_requests(identity.id)
+
+    requests =
+      identity.id |> Social.pending_follow_requests() |> Hybridsocial.Repo.preload(:follower)
+
+    accounts = requests |> Enum.map(& &1.follower) |> serialize_identities()
 
     if Compat.mastodon?(conn) do
       # Mastodon's list is bare accounts, and its authorize/reject calls
       # address the requester by account id (handled below).
-      accounts =
-        Enum.map(requests, fn f ->
-          serialize_identity(Hybridsocial.Repo.preload(f, :follower).follower)
-        end)
-
       Compat.json(conn, accounts, :accounts)
     else
       json(
         conn,
-        Enum.map(requests, fn f ->
-          requester = Hybridsocial.Repo.preload(f, :follower).follower
-          %{id: f.id, account: serialize_identity(requester), created_at: f.inserted_at}
+        Enum.zip_with(requests, accounts, fn f, account ->
+          %{id: f.id, account: account, created_at: f.inserted_at}
         end)
       )
     end
@@ -999,7 +1002,7 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
     case conn.assigns[:current_identity] do
       %{id: viewer_id} ->
         accounts = Social.familiar_followers(viewer_id, target_id)
-        json(conn, Enum.map(accounts, &serialize_identity/1))
+        json(conn, serialize_identities(accounts))
 
       _ ->
         json(conn, [])
@@ -1157,13 +1160,13 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
   def blocked_accounts(conn, _params) do
     identity = conn.assigns.current_identity
     accounts = Social.blocked_accounts(identity.id)
-    Compat.json(conn, Enum.map(accounts, &serialize_identity/1), :accounts)
+    Compat.json(conn, serialize_identities(accounts), :accounts)
   end
 
   def muted_accounts(conn, _params) do
     identity = conn.assigns.current_identity
     accounts = Social.muted_accounts(identity.id)
-    Compat.json(conn, Enum.map(accounts, &serialize_identity/1), :accounts)
+    Compat.json(conn, serialize_identities(accounts), :accounts)
   end
 
   # --- Suggested Users ---
@@ -1171,7 +1174,7 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
   def suggestions(conn, _params) do
     identity = conn.assigns.current_identity
     suggestions = Accounts.suggested_users(identity.id)
-    json(conn, Enum.map(suggestions, &serialize_identity/1))
+    json(conn, serialize_identities(suggestions))
   end
 
   # GET /api/v1/trends/accounts — trending personal profiles (Explore). Public
@@ -1189,7 +1192,7 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
             local_only: TimelineAccess.local_only?(conn)
           )
 
-        json(conn, Enum.map(accounts, &serialize_identity/1))
+        json(conn, serialize_identities(accounts))
     end
   end
 

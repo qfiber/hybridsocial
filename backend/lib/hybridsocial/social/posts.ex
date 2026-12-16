@@ -1791,10 +1791,7 @@ defmodule Hybridsocial.Social.Posts do
       |> order_by([p], desc: p.published_at, desc: p.id)
       |> limit(^limit)
 
-    base =
-      if Keyword.get(opts, :include_suspended, false),
-        do: base,
-        else: Hybridsocial.Feeds.Visibility.apply_suspension_filter(base)
+    show_suspended = Keyword.get(opts, :include_suspended, false)
 
     base = if pinned, do: where(base, [p], p.is_pinned == true), else: base
 
@@ -1812,8 +1809,19 @@ defmodule Hybridsocial.Social.Posts do
         base
         |> where([p], p.visibility == "direct")
         |> where([p], p.identity_id == ^identity_id or p.id in subquery(mentioned_post_ids))
+        |> then(
+          &if(show_suspended,
+            do: &1,
+            else: Hybridsocial.Feeds.Visibility.apply_suspension_filter(&1)
+          )
+        )
       else
-        where(base, [p], p.identity_id == ^identity_id)
+        # One author, so asked once and not for each post.
+        hidden =
+          not show_suspended and
+            MapSet.size(Hybridsocial.Feeds.Visibility.suspended_among([identity_id])) > 0
+
+        where(base, [p], p.identity_id == ^identity_id and not (^hidden))
       end
 
     # Profile pagination orders by `published_at`, so a `p.id < max_id`

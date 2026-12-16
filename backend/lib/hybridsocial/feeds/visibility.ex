@@ -191,7 +191,7 @@ defmodule Hybridsocial.Feeds.Visibility do
   logged-in members too and must not use this. Anonymous requests skip those.
   """
   def exclude_locked_for_anonymous(query, nil) do
-    where(query, [p], p.identity_id not in subquery(locked_account_ids()))
+    without_authors(query, locked_account_ids())
   end
 
   def exclude_locked_for_anonymous(query, _viewer_id), do: query
@@ -223,8 +223,8 @@ defmodule Hybridsocial.Feeds.Visibility do
       |> select([i], i.id)
 
     query
-    |> where([p], p.identity_id not in subquery(silenced_ids))
-    |> where([p], p.identity_id not in subquery(authors_on_domains_under("silence")))
+    |> without_authors(silenced_ids)
+    |> without_authors(authors_on_domains_under("silence"))
   end
 
   @doc """
@@ -238,21 +238,20 @@ defmodule Hybridsocial.Feeds.Visibility do
   """
   def apply_suspension_filter(query) do
     query
-    |> where([p], p.identity_id not in subquery(suspended_account_ids()))
-    |> where([p], p.identity_id not in subquery(authors_on_domains_under("suspend")))
+    |> without_authors(suspended_account_ids())
+    |> without_authors(authors_on_domains_under("suspend"))
   end
 
   @doc """
-  `apply_suspension_filter/1` for a Boost query joined to its Post as the second
-  binding. Drops the boost when either the booster or the boosted author is
+  `apply_suspension_filter/1` for a Boost query joined to its Post as
+  `:boosted`. Drops the boost when either the booster or the boosted author is
   suspended, since a boost would otherwise carry a suspended post into a feed.
   """
   def apply_boost_suspension_filter(query) do
     query
-    |> where([b, _p], b.identity_id not in subquery(suspended_account_ids()))
-    |> where([b, _p], b.identity_id not in subquery(authors_on_domains_under("suspend")))
-    |> where([_b, p], p.identity_id not in subquery(suspended_account_ids()))
-    |> where([_b, p], p.identity_id not in subquery(authors_on_domains_under("suspend")))
+    |> apply_suspension_filter()
+    |> without_authors(suspended_account_ids(), :boosted)
+    |> without_authors(authors_on_domains_under("suspend"), :boosted)
   end
 
   @doc """
@@ -360,6 +359,23 @@ defmodule Hybridsocial.Feeds.Visibility do
     |> MapSet.new()
   end
 
+  # `NOT EXISTS`, as PostgreSQL misjudges how many rows `NOT IN` leaves and what
+  # it costs, and then reads the whole posts table for a page of 20.
+  defp without_authors(query, author_ids) do
+    case query do
+      %Ecto.Query{from: %{as: name}} when not is_nil(name) ->
+        without_authors(query, author_ids, name)
+
+      _ ->
+        query |> from(as: :post) |> without_authors(author_ids, :post)
+    end
+  end
+
+  defp without_authors(query, author_ids, binding) do
+    hidden = where(author_ids, [i], i.id == parent_as(^binding).identity_id)
+    where(query, not exists(hidden))
+  end
+
   defp suspended_account_ids do
     Identity
     |> where([i], i.is_suspended == true)
@@ -400,20 +416,15 @@ defmodule Hybridsocial.Feeds.Visibility do
       |> where([i], i.is_shadow_banned == true)
       |> select([i], i.id)
 
-    where(query, [p], p.identity_id not in subquery(shadow_banned_ids))
+    without_authors(query, shadow_banned_ids)
   end
 
   def apply_shadow_ban_filter(query, viewer_identity_id) do
     shadow_banned_ids =
       Identity
-      |> where([i], i.is_shadow_banned == true)
+      |> where([i], i.is_shadow_banned == true and i.id != ^viewer_identity_id)
       |> select([i], i.id)
 
-    where(
-      query,
-      [p],
-      p.identity_id == ^viewer_identity_id or
-        p.identity_id not in subquery(shadow_banned_ids)
-    )
+    without_authors(query, shadow_banned_ids)
   end
 end
