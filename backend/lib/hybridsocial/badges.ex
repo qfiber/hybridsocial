@@ -14,11 +14,19 @@ defmodule Hybridsocial.Badges do
   Get instance-level badges for an identity.
   Returns a list of badge maps, respecting show_badge preference.
   """
-  def instance_badges(identity) do
+  def instance_badges(identity), do: instance_badges_many([identity])[identity.id]
+
+  @doc "The same for several identities, by their id."
+  def instance_badges_many(identities) do
+    identities = identities |> Enum.reject(&is_nil/1) |> Enum.uniq_by(& &1.id)
+    roles = RBAC.get_roles_many(for i <- identities, i.show_badge != false, do: i.id)
+    Map.new(identities, &{&1.id, instance_badges(&1, Map.get(roles, &1.id, []))})
+  end
+
+  defp instance_badges(identity, roles) do
     if identity.show_badge == false do
       []
     else
-      roles = RBAC.get_roles(identity.id)
       badges = []
 
       badges =
@@ -55,100 +63,71 @@ defmodule Hybridsocial.Badges do
     end
   end
 
-  @doc """
-  Get the badge for an identity within a group context.
-  Always visible — cannot be hidden.
-  """
-  def group_badge(identity_id, group_id) do
-    row =
-      Repo.one(
-        from(gm in "group_members",
-          join: g in "groups",
-          on: g.id == gm.group_id,
-          where:
-            gm.identity_id == type(^identity_id, Ecto.UUID) and
-              gm.group_id == type(^group_id, Ecto.UUID) and
-              gm.status == "approved",
-          select: %{role: gm.role, name: g.name}
-        )
-      )
+  # Badges of group staff, by {identity_id, group_id}. Can't be hidden.
+  defp group_badges([]), do: %{}
 
-    case row do
-      %{role: "owner", name: name} -> %{type: "owner", label: "Owner of #{name}"}
-      %{role: "admin", name: name} -> %{type: "admin", label: "Admin of #{name}"}
-      %{role: "moderator", name: name} -> %{type: "moderator", label: "Mod of #{name}"}
-      _ -> nil
-    end
+  defp group_badges(posts) do
+    from(gm in "group_members",
+      join: g in "groups",
+      on: g.id == gm.group_id,
+      where:
+        gm.identity_id in type(^Enum.map(posts, & &1.identity_id), {:array, Ecto.UUID}) and
+          gm.group_id in type(^Enum.map(posts, & &1.group_id), {:array, Ecto.UUID}) and
+          gm.status == "approved" and gm.role in ["owner", "admin", "moderator"],
+      select: {type(gm.identity_id, Ecto.UUID), type(gm.group_id, Ecto.UUID), gm.role, g.name}
+    )
+    |> Repo.all()
+    |> Map.new(fn {identity_id, group_id, role, name} ->
+      {{identity_id, group_id}, %{type: role, label: "#{role_label(role)} of #{name}"}}
+    end)
   end
 
-  @doc """
-  Get the badge for an identity within a page/organization context.
-  Always visible — cannot be hidden.
-  """
-  def page_badge(identity_id, organization_id) do
+  # Badges of page staff, by {identity_id, page_id}. Can't be hidden.
+  defp page_badges([]), do: %{}
+
+  defp page_badges(posts) do
     # `organizations` uses `identity_id` as its primary key (the row
     # is a 1:1 extension of an identity), so the page's display name
     # lives on the joined identities row, not on `organizations`.
-    row =
-      Repo.one(
-        from(or_ in "organization_roles",
-          join: i in "identities",
-          on: i.id == or_.organization_id,
-          where:
-            or_.identity_id == type(^identity_id, Ecto.UUID) and
-              or_.organization_id == type(^organization_id, Ecto.UUID),
-          select: %{role: or_.role, name: i.display_name, handle: i.handle}
-        )
-      )
-
-    case row do
-      %{role: role, name: name, handle: handle} when role in ["admin", "moderator", "editor"] ->
-        scope = if name && name != "", do: name, else: handle
-        type = role_to_badge_type(role)
-        label = "#{role_label(role)} of #{scope}"
-        %{type: type, label: label}
-
-      _ ->
-        nil
-    end
+    from(r in "organization_roles",
+      join: i in "identities",
+      on: i.id == r.organization_id,
+      where:
+        r.identity_id in type(^Enum.map(posts, & &1.identity_id), {:array, Ecto.UUID}) and
+          r.organization_id in type(^Enum.map(posts, & &1.page_id), {:array, Ecto.UUID}) and
+          r.role in ["admin", "moderator", "editor"],
+      select:
+        {type(r.identity_id, Ecto.UUID), type(r.organization_id, Ecto.UUID), r.role,
+         i.display_name, i.handle}
+    )
+    |> Repo.all()
+    |> Map.new(fn {identity_id, page_id, role, name, handle} ->
+      scope = if name && name != "", do: name, else: handle
+      {{identity_id, page_id}, %{type: role, label: "#{role_label(role)} of #{scope}"}}
+    end)
   end
 
-  defp role_to_badge_type("admin"), do: "admin"
-  defp role_to_badge_type("moderator"), do: "moderator"
-  defp role_to_badge_type("editor"), do: "editor"
-
+  defp role_label("owner"), do: "Owner"
   defp role_label("admin"), do: "Admin"
   defp role_label("moderator"), do: "Mod"
   defp role_label("editor"), do: "Editor"
 
   @doc """
-  Compute all badges for a serialized account on a post.
-  Takes identity and optional group_id/page_id from the post context.
+  All badges to show next to each post's author, by post id: the instance ones,
+  and the one for the group or page the post is in.
   """
-  def badges_for_post(identity, opts \\ []) do
-    group_id = Keyword.get(opts, :group_id)
-    page_id = Keyword.get(opts, :page_id)
+  def badges_for_posts(posts) do
+    instance = posts |> Enum.map(& &1.identity) |> instance_badges_many()
+    group = posts |> Enum.filter(& &1.group_id) |> group_badges()
+    page = posts |> Enum.filter(&(is_nil(&1.group_id) and &1.page_id)) |> page_badges()
 
-    instance = instance_badges(identity)
+    Map.new(posts, fn post ->
+      context =
+        if post.group_id,
+          do: group[{post.identity_id, post.group_id}],
+          else: page[{post.identity_id, post.page_id}]
 
-    context =
-      cond do
-        group_id ->
-          case group_badge(identity.id, group_id) do
-            nil -> []
-            badge -> [badge]
-          end
-
-        page_id ->
-          case page_badge(identity.id, page_id) do
-            nil -> []
-            badge -> [badge]
-          end
-
-        true ->
-          []
-      end
-
-    instance ++ context
+      {post.id, Map.get(instance, post.identity_id, []) ++ List.wrap(context)}
+    end)
   end
 end

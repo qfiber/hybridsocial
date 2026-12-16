@@ -254,14 +254,16 @@ defmodule Hybridsocial.Pages do
   end
 
   @doc "Gets a page identity with its organization preloaded."
-  def get_page(identity_id) do
+  def get_page(identity_id), do: identity_id |> List.wrap() |> get_pages() |> List.first()
+
+  @doc "The pages with these ids, in no particular order."
+  def get_pages([]), do: []
+
+  def get_pages(identity_ids) do
     Identity
-    |> where([i], i.id == ^identity_id and i.type == "organization" and is_nil(i.deleted_at))
-    |> Repo.one()
-    |> case do
-      nil -> nil
-      identity -> Repo.preload(identity, :organization)
-    end
+    |> where([i], i.id in ^identity_ids and i.type == "organization" and is_nil(i.deleted_at))
+    |> preload(:organization)
+    |> Repo.all()
   end
 
   @doc "Lists all organization pages."

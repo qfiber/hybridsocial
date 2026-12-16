@@ -288,7 +288,7 @@ defmodule Hybridsocial.Messaging do
 
       conversation ->
         if participant?(id, identity_id) do
-          {:ok, conversation |> Repo.preload([:participants]) |> annotate(identity_id)}
+          {:ok, [conversation] |> annotate(identity_id) |> hd()}
         else
           {:error, :not_found}
         end
@@ -307,71 +307,59 @@ defmodule Hybridsocial.Messaging do
     |> order_by([c], desc: c.updated_at)
     |> limit(^limit)
     |> offset(^offset)
-    |> preload([:participants])
     |> Repo.all()
-    |> Enum.map(&annotate(&1, identity_id))
+    |> annotate(identity_id)
   end
 
-  # Populates the virtual `last_message` and `unread_count` fields on a
-  # conversation struct. Called from list/get so the inbox can render
-  # preview + badge without an extra round-trip per conversation.
-  defp annotate(%Conversation{} = conversation, identity_id) do
-    last_message =
-      Message
-      |> where([m], m.conversation_id == ^conversation.id and is_nil(m.deleted_at))
-      |> order_by([m], desc: m.created_at)
-      |> limit(1)
-      |> Repo.one()
-      |> case do
-        nil -> nil
-        # The attachment tells the inbox what to show for a message with no
-        # text (a voice note, a photo) instead of "No messages yet".
-        msg -> msg |> Repo.preload(:media) |> decrypt_message()
-      end
+  # Loads the participants and fills the virtual `last_message` and
+  # `unread_count` fields, for all the conversations at once.
+  defp annotate(conversations, identity_id) do
+    ids = Enum.map(conversations, & &1.id)
 
-    unread_count = unread_count_for(conversation.id, identity_id)
-
-    %{conversation | last_message: last_message, unread_count: unread_count}
-  end
-
-  defp unread_count_for(conversation_id, identity_id) do
-    participant =
-      Participant
-      |> where(
-        [p],
-        p.conversation_id == ^conversation_id and p.identity_id == ^identity_id and
-          is_nil(p.left_at)
+    newest =
+      from(m in Message,
+        where: m.conversation_id == parent_as(:conversation).id and is_nil(m.deleted_at),
+        order_by: [desc: m.created_at],
+        limit: 1
       )
-      |> Repo.one()
 
-    case participant do
-      nil ->
-        0
+    # The attachment tells the inbox what to show for a message with no
+    # text (a voice note, a photo) instead of "No messages yet".
+    last_messages =
+      from(c in Conversation,
+        as: :conversation,
+        inner_lateral_join: m in subquery(newest),
+        on: true,
+        where: c.id in ^ids,
+        select: m
+      )
+      |> Repo.all()
+      |> Repo.preload(:media)
+      |> Map.new(&{&1.conversation_id, decrypt_message(&1)})
 
-      %Participant{last_read_message_id: nil} ->
-        Message
-        |> where([m], m.conversation_id == ^conversation_id and is_nil(m.deleted_at))
-        |> where([m], m.sender_id != ^identity_id)
-        |> Repo.aggregate(:count, :id)
+    # If the last read message is gone, nothing counts as unread.
+    unread =
+      from(p in Participant,
+        join: m in Message,
+        on: m.conversation_id == p.conversation_id,
+        left_join: read in Message,
+        on: read.id == p.last_read_message_id,
+        where:
+          p.conversation_id in ^ids and p.identity_id == ^identity_id and is_nil(p.left_at) and
+            is_nil(m.deleted_at) and m.sender_id != ^identity_id and
+            (is_nil(p.last_read_message_id) or m.created_at > read.created_at),
+        group_by: p.conversation_id,
+        select: {p.conversation_id, count(m.id)}
+      )
+      |> Repo.all()
+      |> Map.new()
 
-      %Participant{last_read_message_id: last_read_id} ->
-        last_read_at =
-          Message
-          |> where([m], m.id == ^last_read_id)
-          |> select([m], m.created_at)
-          |> Repo.one()
-
-        case last_read_at do
-          nil ->
-            0
-
-          dt ->
-            Message
-            |> where([m], m.conversation_id == ^conversation_id and is_nil(m.deleted_at))
-            |> where([m], m.sender_id != ^identity_id)
-            |> where([m], m.created_at > ^dt)
-            |> Repo.aggregate(:count, :id)
-        end
+    for conversation <- Repo.preload(conversations, participants: :identity) do
+      %{
+        conversation
+        | last_message: last_messages[conversation.id],
+          unread_count: Map.get(unread, conversation.id, 0)
+      }
     end
   end
 

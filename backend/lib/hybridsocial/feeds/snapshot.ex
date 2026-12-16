@@ -44,10 +44,8 @@ defmodule Hybridsocial.Feeds.Snapshot do
   serialized (`current_identity_id: nil`) list of posts.
   """
   def fetch(key, compute_fun) do
-    case safe_get(key) do
-      nil -> compute_and_store(key, compute_fun)
-      cached -> cached
-    end
+    Cache.get(key) ||
+      Cache.once(key, fn -> Cache.get(key) end, fn -> compute_and_store(key, compute_fun) end)
   end
 
   @doc "Force a recompute and cache. Used by the prewarm worker."
@@ -55,7 +53,7 @@ defmodule Hybridsocial.Feeds.Snapshot do
 
   defp compute_and_store(key, compute_fun) do
     serialized = compute_fun.()
-    safe_set(key, serialized)
+    Cache.set(key, serialized, ttl_seconds())
     # Round-trip through JSON so callers always receive the string-keyed
     # shape a cache hit would yield. Keeps `apply_viewer_state/2` a single
     # code path instead of branching on atom-vs-string keys.
@@ -84,16 +82,4 @@ defmodule Hybridsocial.Feeds.Snapshot do
   end
 
   defp ttl_seconds, do: max(@min_ttl_seconds, interval_seconds() * 3)
-
-  defp safe_get(key) do
-    Cache.get(key)
-  rescue
-    _ -> nil
-  end
-
-  defp safe_set(key, value) do
-    Cache.set(key, value, ttl_seconds())
-  rescue
-    _ -> :ok
-  end
 end

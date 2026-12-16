@@ -519,4 +519,38 @@ defmodule Hybridsocial.FeedsTest do
       %Post{} = post -> post.id
     end)
   end
+
+  # An index on an expression is only used while the query has that very expression.
+  test "the timelines' queries match their indexes" do
+    viewer = create_user("indexed")
+    test = self()
+
+    handler = fn _, _, meta, _ ->
+      if self() == test, do: send(test, {:query, meta.query, meta.params})
+    end
+
+    :telemetry.attach("timeline-indexes", [:hybridsocial, :repo, :query], handler, nil)
+    Feeds.home_timeline(viewer.id, [])
+    Feeds.public_timeline(viewer_id: viewer.id)
+    Feeds.global_timeline(viewer_id: viewer.id)
+    :telemetry.detach("timeline-indexes")
+
+    Repo.query!("SET LOCAL enable_seqscan = off")
+    Repo.query!("SET LOCAL enable_sort = off")
+    plans = explain_all("")
+
+    for index <- ~w(posts_home_index posts_public_timeline_index posts_global_timeline_index),
+        do: assert(plans =~ index)
+  end
+
+  defp explain_all(plans) do
+    receive do
+      {:query, sql, params} ->
+        explain_all(
+          plans <> inspect(Repo.query!("EXPLAIN " <> sql, params).rows, limit: :infinity)
+        )
+    after
+      0 -> plans
+    end
+  end
 end

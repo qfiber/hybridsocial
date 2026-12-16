@@ -1528,12 +1528,52 @@ defmodule Hybridsocial.Accounts do
   The list is shown to everyone, so it only ever counts **public** post
   engagement and excludes suspended and silenced accounts — silencing exists
   to cut public reach, and topping Explore is the opposite of that.
+
+  The ranking adds up every follow and a week of posts, so it is kept for 5
+  minutes. Who may be listed is checked each time.
   """
   def list_trending_accounts(opts \\ []) do
+    viewer_id = Keyword.get(opts, :viewer_id)
+    include_locked = not is_nil(viewer_id)
+    any_instance = not Keyword.get(opts, :local_only, false)
+    rank = fn -> rank_trending_accounts(listable_accounts(include_locked, any_instance), opts) end
+
+    ids =
+      if Application.get_env(:hybridsocial, :cache_trending_accounts, true),
+        do:
+          Hybridsocial.Cache.fetch(
+            "trending:accounts:#{include_locked}:#{any_instance}",
+            300,
+            rank
+          ),
+        else: rank.()
+
+    accounts =
+      listable_accounts(include_locked, any_instance)
+      |> where([i], i.id in ^ids)
+      |> Repo.all()
+      |> Map.new(&{&1.id, &1})
+
+    hidden = Hybridsocial.Social.QuoteVisibility.hidden_by_viewer(ids, viewer_id)
+
+    for id <- ids, account = accounts[id], not MapSet.member?(hidden, id), do: account
+  end
+
+  defp listable_accounts(include_locked, any_instance) do
+    from(i in Identity,
+      where:
+        i.type == "user" and is_nil(i.parent_identity_id) and is_nil(i.deleted_at) and
+          i.discoverable == true and
+          i.id not in subquery(Hybridsocial.Feeds.Visibility.publicly_hidden_author_ids()) and
+          (^include_locked or i.is_locked == false) and
+          (^any_instance or i.is_local == true)
+    )
+  end
+
+  defp rank_trending_accounts(listable, opts) do
     limit = Keyword.get(opts, :limit, 20)
     window_hours = Keyword.get(opts, :window_hours, 24 * 7)
     cutoff = DateTime.add(DateTime.utc_now(), -window_hours * 3600, :second)
-    viewer_id = Keyword.get(opts, :viewer_id)
 
     engagement =
       from(p in Hybridsocial.Social.Post,
@@ -1559,33 +1599,19 @@ defmodule Hybridsocial.Accounts do
         select: %{identity_id: f.followee_id, n: count(f.id)}
       )
 
-    include_locked = not is_nil(viewer_id)
-    any_instance = not Keyword.get(opts, :local_only, false)
-
-    accounts =
-      from(i in Identity,
-        where:
-          i.type == "user" and is_nil(i.parent_identity_id) and is_nil(i.deleted_at) and
-            i.discoverable == true and
-            i.id not in subquery(Hybridsocial.Feeds.Visibility.publicly_hidden_author_ids()) and
-            (^include_locked or i.is_locked == false) and
-            (^any_instance or i.is_local == true),
-        left_join: e in subquery(engagement),
-        on: e.identity_id == i.id,
-        left_join: fo in subquery(followers),
-        on: fo.identity_id == i.id,
-        order_by: [
-          desc: coalesce(e.score, 0) + coalesce(fo.n, 0),
-          desc: i.inserted_at
-        ],
-        limit: ^limit
-      )
-      |> Repo.all()
-
-    hidden =
-      Hybridsocial.Social.QuoteVisibility.hidden_by_viewer(Enum.map(accounts, & &1.id), viewer_id)
-
-    Enum.reject(accounts, &MapSet.member?(hidden, &1.id))
+    from(i in listable,
+      left_join: e in subquery(engagement),
+      on: e.identity_id == i.id,
+      left_join: fo in subquery(followers),
+      on: fo.identity_id == i.id,
+      order_by: [
+        desc: coalesce(e.score, 0) + coalesce(fo.n, 0),
+        desc: i.inserted_at
+      ],
+      limit: ^limit,
+      select: i.id
+    )
+    |> Repo.all()
   end
 
   # --- Account Approval ---

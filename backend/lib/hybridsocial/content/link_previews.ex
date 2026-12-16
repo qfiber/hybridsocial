@@ -2,6 +2,10 @@ defmodule Hybridsocial.Content.LinkPreviews do
   @moduledoc """
   Context module for link preview fetching and caching.
   """
+  import Ecto.Query, only: [from: 2]
+
+  require Logger
+
   alias Hybridsocial.Repo
   alias Hybridsocial.Content.LinkPreview
   alias Hybridsocial.Social.Post
@@ -55,38 +59,48 @@ defmodule Hybridsocial.Content.LinkPreviews do
   end
 
   @doc """
-  The cached preview for a post's first link, without fetching it. A missing
-  or expired entry is refreshed in the background and shows from the next
-  load, so serializing a feed never waits on a third-party site (an inline
-  fetch cost up to 5s per post, and failures were refetched on every view).
-  Own-host links are built from the database, so they resolve inline.
+  The cached previews for these links, as `%{url => {:ok, preview} | {:error, _}}`,
+  without fetching them. A missing or expired one is refreshed in the
+  background and shows from the next load, so serializing a feed never waits on
+  a third-party site (an inline fetch cost up to 5s per post, and failures were
+  refetched on every view). Own-host links are built from the database, so they
+  resolve inline.
   """
-  def cached_preview_for_post(post) do
-    case extract_urls(post.content || "") do
-      [url | _] -> cached_preview(url)
-      [] -> {:error, :no_urls}
-    end
+  def cached_previews(urls) do
+    {remote, local} = urls |> Enum.uniq() |> Enum.split_with(&(classify_local_url(&1) == :remote))
+    hashes = Map.new(remote, &{&1, hash_url(&1)})
+
+    stored =
+      from(p in LinkPreview, where: p.url_hash in ^Map.values(hashes))
+      |> Repo.all()
+      |> Map.new(&{&1.url_hash, &1})
+
+    Map.merge(
+      Map.new(local, &{&1, own_preview(&1)}),
+      Map.new(hashes, fn {url, hash} -> {url, stored_or_schedule(stored[hash], url, hash)} end)
+    )
   end
 
-  @doc "`cached_preview_for_post/1` for one link."
-  def cached_preview(url) do
-    case classify_local_url(url) do
-      {:local, _kind, _key} ->
-        get_or_fetch(url)
+  @doc "`cached_previews/1` for one link."
+  def cached_preview(url), do: cached_previews([url])[url]
 
-      :remote ->
-        url_hash = hash_url(url)
+  # One that can't be stored is not worth losing a whole timeline over.
+  defp own_preview(url) do
+    get_or_fetch(url)
+  rescue
+    e ->
+      Logger.warning("Preview of #{url} failed: #{Exception.message(e)}")
+      {:error, :failed}
+  end
 
-        case Repo.get(LinkPreview, url_hash) do
-          nil ->
-            schedule_fetch(url, url_hash)
-            {:error, :pending}
+  defp stored_or_schedule(nil, url, url_hash) do
+    schedule_fetch(url, url_hash)
+    {:error, :pending}
+  end
 
-          preview ->
-            if expired?(preview), do: schedule_fetch(url, url_hash)
-            usable(preview)
-        end
-    end
+  defp stored_or_schedule(preview, url, url_hash) do
+    if expired?(preview), do: schedule_fetch(url, url_hash)
+    usable(preview)
   end
 
   # One background fetch per URL at a time, across requests and nodes.

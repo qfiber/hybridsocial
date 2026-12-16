@@ -10,6 +10,7 @@ defmodule Hybridsocial.Feeds.Algorithms.Chronological do
 
   import Ecto.Query
 
+  alias Hybridsocial.Accounts.Identity
   alias Hybridsocial.Repo
   alias Hybridsocial.Social.{Post, Follow, Boost, FollowedTag}
   alias Hybridsocial.Feeds.Visibility
@@ -92,12 +93,19 @@ defmodule Hybridsocial.Feeds.Algorithms.Chronological do
       |> preload([:identity, :quote])
       |> Repo.all()
 
+    # One list and not an `or`, which couldn't use the index.
+    boosters =
+      union_all(followed_ids, ^from(i in Identity, where: i.id == ^identity_id, select: i.id))
+
     # Boosts from followed accounts
     boosts =
       Boost
-      |> where([b], b.identity_id in subquery(followed_ids) or b.identity_id == ^identity_id)
+      |> where([b], b.identity_id in subquery(boosters))
       |> where([b], is_nil(b.deleted_at))
-      |> join(:inner, [b], p in Post, on: b.post_id == p.id and is_nil(p.deleted_at))
+      |> join(:inner, [b], p in Post,
+        as: :boosted,
+        on: b.post_id == p.id and is_nil(p.deleted_at)
+      )
       |> Visibility.apply_boost_suspension_filter()
       |> apply_boost_cursor(cursor)
       |> order_by([b], desc: b.inserted_at)

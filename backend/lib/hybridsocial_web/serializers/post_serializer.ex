@@ -13,6 +13,10 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
   alias Hybridsocial.Media.MediaFile
   alias Hybridsocial.Content.{LinkPreviews, CustomEmoji}
 
+  # A quote inside a quote still shows; a third level doesn't. Posts often quote
+  # a quote that owns the actual media, and would show an empty card without it.
+  @quote_depth 2
+
   @doc """
   Serializes a single post. Pass current_identity_id to include
   user-specific state (boosted, bookmarked, muted, current_reaction).
@@ -24,80 +28,114 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
   end
 
   def serialize(post, opts) do
-    current_identity_id = Keyword.get(opts, :current_identity_id)
-    # Compute staff flag once per call. Cheap (single roles lookup);
-    # callers in `serialize_many` precompute and pass via opts to
-    # avoid N lookups across a batch.
-    is_staff? =
-      Keyword.get_lazy(opts, :is_staff, fn ->
-        current_identity_id && Hybridsocial.Auth.RBAC.staff?(current_identity_id)
-      end)
+    [serialized] = serialize_many([post], opts)
+    serialized
+  end
 
-    badges =
-      Hybridsocial.Badges.badges_for_post(
-        post.identity,
-        group_id: post.group_id,
-        page_id: post.page_id
-      )
+  @doc """
+  Serializes a list of posts. Everything is looked up for the whole list at
+  once, quotes included, so the number of queries doesn't grow with its length.
+  """
+  def serialize_many(posts, opts \\ [])
 
-    account = serialize_account(post.identity, badges)
+  def serialize_many([], _opts), do: []
 
-    {quote_post, quote_unavailable} =
-      serialize_quote(post, Keyword.put(opts, :is_staff, is_staff?))
+  def serialize_many(posts, opts) do
+    posts = Repo.preload(posts, [:identity, quote: [:identity, quote: :identity]])
+    data = load(posts, Keyword.get(opts, :current_identity_id))
+    Enum.map(posts, &render(&1, data, @quote_depth))
+  end
 
-    sensitive =
-      case post.identity do
-        %{force_sensitive: true} -> true
-        _ -> post.sensitive
+  @doc """
+  Serializes the mix of posts and boosts that Home and the profile show. Each
+  entry is `%{type: :post | :boost, data: struct}`.
+
+  A boost becomes `type: "boost"`, with the booster as `account` and the
+  boosted post as `post`.
+  """
+  def serialize_entries(entries, opts \\ []) do
+    boosts = for %{type: :boost, data: boost} <- entries, do: boost
+
+    posts =
+      for %{type: type, data: data} <- entries do
+        if type == :boost, do: data.post, else: data
       end
 
-    # User-specific state
-    {is_boosted, is_bookmarked, is_muted, current_reaction} =
-      if current_identity_id do
-        user_state_for(post.id, current_identity_id)
-      else
-        {false, false, false, nil}
-      end
+    serialized =
+      posts
+      |> Enum.filter(&is_nil(&1.deleted_at))
+      |> Enum.uniq_by(& &1.id)
+      |> serialize_many(opts)
+      |> Map.new(&{&1.id, &1})
 
-    # Reactions breakdown
-    reactions = reactions_for(post.id, current_identity_id)
+    badges = Hybridsocial.Badges.instance_badges_many(Enum.map(boosts, & &1.identity))
+    post = fn id -> Map.get_lazy(serialized, id, fn -> serialize_tombstone(id) end) end
 
-    # Link preview
-    card = card_for(post)
+    Enum.map(entries, fn
+      %{type: :post, data: data} ->
+        post.(data.id)
 
-    # Mentions extracted from content
-    mentions = extract_mentions(post.content_html || post.content || "")
+      %{type: :boost, data: boost} ->
+        %{
+          id: boost.id,
+          type: "boost",
+          created_at: boost.inserted_at,
+          account: serialize_account(boost.identity, badges[boost.identity_id]),
+          post: post.(boost.post.id)
+        }
+    end)
+  end
 
-    # Hashtags linked to this post
-    tags = tags_for(post.id)
+  # Every lookup that `render/3` needs, for these posts and the quotes they show.
+  defp load(posts, viewer_id) do
+    is_staff? = viewer_id && Hybridsocial.Auth.RBAC.staff?(viewer_id)
+    quotes = quotes_in(posts)
+    readable = QuoteVisibility.readable_ids(quotes, viewer_id, is_staff?)
 
-    # Custom emoji used in content
-    emojis = emojis_for_post(post)
+    shown =
+      Enum.uniq_by(posts ++ Enum.filter(quotes, &MapSet.member?(readable, &1.id)), & &1.id)
 
-    # In reply to account
-    in_reply_to_account_id = in_reply_to_account_id(post)
+    ids = Enum.map(shown, & &1.id)
+    media = batch_media_attachments(ids)
+    with_media = Map.keys(media)
 
-    # Media attachments
-    media_attachments = media_attachments_for(post.id)
+    %{
+      viewer_id: viewer_id,
+      is_staff?: is_staff?,
+      readable_quotes: readable,
+      user_state:
+        if(viewer_id, do: batch_user_state(ids, viewer_id), else: batch_user_state([], nil)),
+      reactions: batch_reactions(ids, viewer_id),
+      media: media,
+      media_replies: batch_media_reply_counts(with_media),
+      media_reactions: batch_media_reaction_counts(with_media),
+      target_media: batch_target_media_summaries(shown),
+      thread_counts: batch_thread_reply_counts(shown),
+      badges: Hybridsocial.Badges.badges_for_posts(shown),
+      cards: batch_cards(shown),
+      tags: batch_tags(ids),
+      emojis: batch_emojis(shown),
+      parent_authors: batch_parent_authors(shown),
+      polls: batch_polls(for(%{post_type: "poll", id: id} <- shown, do: id), viewer_id),
+      groups: batch_groups(shown),
+      pages: batch_pages(shown, viewer_id)
+    }
+  end
 
-    # Per-image reply + reaction counts (Instagram-style heart per
-    # image). Only run these aggregates when the post owns media —
-    # avoids burning two queries for every text-only post in a feed.
-    {media_reply_counts, media_reaction_counts} =
-      media_counts_for(post.id, media_attachments)
+  # Both levels. A loaded quote can be nil, or the association not loaded.
+  defp quotes_in(posts) do
+    first_level = loaded_quotes(posts)
+    first_level ++ loaded_quotes(first_level)
+  end
 
-    # When this post is a per-image reply, include the parent's image
-    # number (1-based) + preview url so the card can render
-    # "Replying to image N" with a thumbnail instead of just the
-    # generic "Replying to a specific image". Skips the lookup
-    # entirely for posts that aren't pinned to a media.
-    target_media_summary =
-      case Map.get(post, :target_media_id) do
-        nil -> nil
-        media_id -> target_media_summary_for(post.parent_id, media_id)
-      end
+  defp loaded_quotes(posts) do
+    for %{quote: %Hybridsocial.Social.Post{} = quoted} <- posts, do: quoted
+  end
 
-    # URIs
+  defp render(post, data, depth) do
+    {boosts, bookmarks, mutes, my_reactions} = data.user_state
+    {quote_post, quote_unavailable} = render_quote(post, data, depth)
+    target_media = data.target_media[post.id]
     base_url = HybridsocialWeb.Endpoint.url()
 
     %{
@@ -108,11 +146,11 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
       content: post.content,
       content_html: post.content_html,
       visibility: post.visibility,
-      sensitive: sensitive,
+      sensitive: match?(%{force_sensitive: true}, post.identity) or post.sensitive,
       spoiler_text: post.spoiler_text,
       language: post.language,
       reply_count: post.reply_count,
-      thread_reply_count: thread_reply_count(post),
+      thread_reply_count: thread_count_for(post, data.thread_counts),
       boost_count: post.boost_count,
       reaction_count: post.reaction_count,
       is_pinned: post.is_pinned,
@@ -121,10 +159,10 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
       # so a group-pin doesn't read as a profile-pin when the same
       # post shows up on the author's parent profile timeline.
       pin_scope: pin_scope_name(post),
-      is_boosted: is_boosted,
-      is_bookmarked: is_bookmarked,
-      is_muted: is_muted,
-      current_user_reaction: current_reaction,
+      is_boosted: MapSet.member?(boosts, post.id),
+      is_bookmarked: MapSet.member?(bookmarks, post.id),
+      is_muted: MapSet.member?(mutes, post.id),
+      current_user_reaction: Map.get(my_reactions, post.id),
       created_at: post.inserted_at,
       # Feeds order by `last_activity_at` (a reply bumps every ancestor),
       # so without it the client can't explain why an old post resurfaced.
@@ -133,29 +171,42 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
       edit_expires_at: Map.get(post, :edit_expires_at),
       # When the post deletes itself (#261 timer or #254 account auto-delete).
       expires_at: expires_at(post),
-      account: account,
+      account: serialize_account(post.identity, data.badges[post.id]),
       parent_id: post.parent_id,
       root_id: post.root_id,
+      # For a reply to one image: which one (1-based), and its preview.
       target_media_id: Map.get(post, :target_media_id),
-      target_media_index: target_media_summary && target_media_summary.index,
-      target_media_preview_url: target_media_summary && target_media_summary.preview_url,
-      media_reply_counts: media_reply_counts,
-      media_reaction_counts: media_reaction_counts,
-      in_reply_to_account_id: in_reply_to_account_id,
+      target_media_index: target_media && target_media.index,
+      target_media_preview_url: target_media && target_media.preview_url,
+      media_reply_counts: Map.get(data.media_replies, post.id, %{}),
+      media_reaction_counts: Map.get(data.media_reactions, post.id, %{}),
+      in_reply_to_account_id: data.parent_authors[post.parent_id],
       quote: quote_post,
       quote_unavailable: quote_unavailable,
-      card: card,
-      mentions: mentions,
-      tags: tags,
-      emojis: emojis,
-      reactions: reactions,
-      media_attachments: media_attachments,
-      poll: poll_for(post, current_identity_id),
-      group: group_summary_for(post),
-      page: page_summary_for(post, current_identity_id)
+      card: data.cards[post.id],
+      mentions: extract_mentions(post.content_html || post.content || ""),
+      tags: Map.get(data.tags, post.id, []),
+      emojis: emojis_for_post(post, data.emojis),
+      reactions: Map.get(data.reactions, post.id, []),
+      media_attachments: Map.get(data.media, post.id, []),
+      poll: data.polls[post.id],
+      group: data.groups[post.group_id],
+      page: data.pages[post.page_id]
     }
-    |> maybe_put_staff_fields(post, is_staff?)
+    |> maybe_put_staff_fields(post, data.is_staff?)
   end
+
+  # `{serialized quote or nil, whether one exists that this viewer can't see}`.
+  defp render_quote(%{quote: %Hybridsocial.Social.Post{} = quoted}, data, depth)
+       when depth > 0 do
+    cond do
+      not MapSet.member?(data.readable_quotes, quoted.id) -> {nil, true}
+      quoted.deleted_at -> {serialize_tombstone(quoted.id), false}
+      true -> {render(quoted, data, depth - 1), false}
+    end
+  end
+
+  defp render_quote(_post, _data, _depth), do: {nil, false}
 
   # Staff-only fields: things that leak moderation signal to regular
   # users (pending-report counts, admin-hidden, reply-lock) are only
@@ -170,167 +221,6 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
       hidden_at: Map.get(post, :hidden_at),
       replies_locked_at: Map.get(post, :replies_locked_at)
     })
-  end
-
-  # `{serialized quote or nil, whether one exists that this viewer can't see}`.
-  # Recurses into the quote chain up to `:quote_depth` levels (default 2: outer,
-  # quoted, quoted-of-quoted). Posts often quote a quote that owns the actual
-  # media; without this we render an empty card. Each level clears the same check.
-  defp serialize_quote(post, opts) do
-    case {post.quote, Keyword.get(opts, :quote_depth, 2)} do
-      {%Hybridsocial.Social.Post{} = quoted, depth} when depth > 0 ->
-        readable =
-          Keyword.get_lazy(opts, :readable_quotes, fn -> readable_quotes([quoted], opts) end)
-
-        if MapSet.member?(readable, quoted.id) do
-          nested_opts =
-            opts
-            |> Keyword.put(:quote_depth, depth - 1)
-            |> Keyword.put(:readable_quotes, readable)
-
-          quoted = Repo.preload(quoted, [:identity, quote: :identity])
-          {serialize(quoted, nested_opts), false}
-        else
-          {nil, true}
-        end
-
-      _ ->
-        {nil, false}
-    end
-  end
-
-  # The check covers both levels up front, so a page takes one pass however many
-  # quotes it has. A loaded quote can be nil, or the association not loaded.
-  defp readable_quotes(quotes, opts) do
-    first_level = Enum.filter(quotes, &match?(%Hybridsocial.Social.Post{}, &1))
-
-    second_level =
-      first_level
-      |> Repo.preload(:quote)
-      |> Enum.map(& &1.quote)
-      |> Enum.filter(&match?(%Hybridsocial.Social.Post{}, &1))
-
-    QuoteVisibility.readable_ids(
-      first_level ++ second_level,
-      Keyword.get(opts, :current_identity_id),
-      Keyword.get(opts, :is_staff)
-    )
-  end
-
-  @doc """
-  Serializes a list of posts, batch-loading user state for efficiency.
-  """
-  def serialize_many(posts, opts \\ []) do
-    current_identity_id = Keyword.get(opts, :current_identity_id)
-
-    is_staff? =
-      current_identity_id && Hybridsocial.Auth.RBAC.staff?(current_identity_id)
-
-    # Thread through to `serialize/2` for quote preloads so a quoted
-    # post also picks up staff fields without doing a second RBAC
-    # lookup per item.
-    opts = Keyword.put(opts, :is_staff, is_staff?)
-    posts = Repo.preload(posts, quote: [:identity, quote: :identity])
-    quotes = Enum.map(posts, & &1.quote)
-    opts = Keyword.put(opts, :readable_quotes, readable_quotes(quotes, opts))
-    post_ids = Enum.map(posts, & &1.id)
-
-    # Batch load user state
-    {boosts_set, bookmarks_set, mutes_set, reactions_map} =
-      if current_identity_id do
-        batch_user_state(post_ids, current_identity_id)
-      else
-        {MapSet.new(), MapSet.new(), MapSet.new(), %{}}
-      end
-
-    # Batch load reactions breakdown
-    reactions_breakdown = batch_reactions(post_ids, current_identity_id)
-
-    # Batch load media attachments (one query for the whole list)
-    media_by_post = batch_media_attachments(post_ids)
-
-    # Batch resolve target_media summaries (per-image replies). One
-    # query for all unique parent_ids referenced by posts in the
-    # batch, then index-lookup per post. Skipped entirely when no
-    # post in the batch is a per-image reply.
-    target_media_summaries = batch_target_media_summaries(posts)
-
-    # Whole-thread reply totals for the root posts in the batch (one query).
-    thread_counts = batch_thread_reply_counts(posts)
-
-    Enum.map(posts, fn post ->
-      badges =
-        Hybridsocial.Badges.badges_for_post(
-          post.identity,
-          group_id: post.group_id,
-          page_id: post.page_id
-        )
-
-      account = serialize_account(post.identity, badges)
-
-      {quote_post, quote_unavailable} = serialize_quote(post, opts)
-
-      sensitive =
-        case post.identity do
-          %{force_sensitive: true} -> true
-          _ -> post.sensitive
-        end
-
-      card = card_for(post)
-      mentions = extract_mentions(post.content_html || post.content || "")
-      tags = tags_for(post.id)
-      emojis = emojis_for_post(post)
-      in_reply_to_account_id = in_reply_to_account_id(post)
-
-      base_url = HybridsocialWeb.Endpoint.url()
-
-      %{
-        id: post.id,
-        type: post.post_type,
-        uri: post.ap_id || "#{base_url}/posts/#{post.id}",
-        url: "#{base_url}/post/#{post.id}",
-        content: post.content,
-        content_html: post.content_html,
-        visibility: post.visibility,
-        sensitive: sensitive,
-        spoiler_text: post.spoiler_text,
-        language: post.language,
-        reply_count: post.reply_count,
-        thread_reply_count: thread_count_for(post, thread_counts),
-        boost_count: post.boost_count,
-        reaction_count: post.reaction_count,
-        is_pinned: post.is_pinned,
-        pin_scope: pin_scope_name(post),
-        is_boosted: MapSet.member?(boosts_set, post.id),
-        is_bookmarked: MapSet.member?(bookmarks_set, post.id),
-        is_muted: MapSet.member?(mutes_set, post.id),
-        current_user_reaction: Map.get(reactions_map, post.id),
-        created_at: post.inserted_at,
-        last_activity_at: post.last_activity_at,
-        edited_at: post.edited_at,
-        edit_expires_at: Map.get(post, :edit_expires_at),
-        expires_at: expires_at(post),
-        account: account,
-        parent_id: post.parent_id,
-        root_id: post.root_id,
-        target_media_id: Map.get(post, :target_media_id),
-        target_media_index: get_in(target_media_summaries, [post.id, :index]),
-        target_media_preview_url: get_in(target_media_summaries, [post.id, :preview_url]),
-        in_reply_to_account_id: in_reply_to_account_id,
-        quote: quote_post,
-        quote_unavailable: quote_unavailable,
-        card: card,
-        mentions: mentions,
-        tags: tags,
-        emojis: emojis,
-        reactions: Map.get(reactions_breakdown, post.id, []),
-        media_attachments: Map.get(media_by_post, post.id, []),
-        poll: poll_for(post, current_identity_id),
-        group: group_summary_for(post),
-        page: page_summary_for(post, current_identity_id)
-      }
-      |> maybe_put_staff_fields(post, is_staff?)
-    end)
   end
 
   @doc """
@@ -366,6 +256,7 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
       |> Repo.all()
       |> MapSet.new()
 
+    polls = batch_polls(for(%{"type" => "poll", "id" => id} <- serialized, do: id), viewer_id)
     editable_pages = batch_editable_pages(serialized, viewer_id)
     hidden_authors = QuoteVisibility.hidden_by_viewer(quote_author_ids(serialized), viewer_id)
 
@@ -379,7 +270,7 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
       |> Map.put("is_muted", MapSet.member?(mutes, id))
       |> Map.put("current_user_reaction", Map.get(reactions_map, id))
       |> patch_reactions_me(id, my_reactions)
-      |> patch_poll_votes(id, viewer_id)
+      |> patch_poll_votes(id, polls)
       |> patch_page_can_edit(editable_pages)
     end)
   end
@@ -449,14 +340,11 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
     end
   end
 
-  # Poll `voted` / `own_votes` are per-viewer. Re-derive the whole poll
-  # object for poll posts only (rare in these feeds); reuse poll_for/2,
-  # which needs just post_type + id.
-  defp patch_poll_votes(%{"type" => "poll"} = post, id, viewer_id) do
-    Map.put(post, "poll", poll_for(%{post_type: "poll", id: id}, viewer_id))
-  end
+  # Poll `voted` / `own_votes` are per-viewer, so polls are looked up again.
+  defp patch_poll_votes(%{"type" => "poll"} = post, id, polls),
+    do: Map.put(post, "poll", polls[id])
 
-  defp patch_poll_votes(post, _id, _viewer_id), do: post
+  defp patch_poll_votes(post, _id, _polls), do: post
 
   # The earlier of the post's own timer (#261) and the author's account-wide
   # auto-delete (#254), mirroring `AutoDeleteWorker`: only posts published
@@ -494,22 +382,6 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
   end
 
   # --- Account ---
-
-  @doc """
-  A boost as a feed entry: `type: "boost"`, the booster as `account`
-  and the boosted post as `post`. Home and the profile's Boosts tab
-  both send this shape.
-  """
-  def serialize_boost(boost, opts \\ []) do
-    %{
-      id: boost.id,
-      type: "boost",
-      created_at: boost.inserted_at,
-      account:
-        serialize_account(boost.identity, Hybridsocial.Badges.instance_badges(boost.identity)),
-      post: serialize(boost.post, opts)
-    }
-  end
 
   def serialize_account(nil, _badges), do: nil
 
@@ -552,34 +424,6 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
 
   # --- Private helpers ---
 
-  defp user_state_for(post_id, identity_id) do
-    is_boosted =
-      Boost
-      |> where(
-        [b],
-        b.post_id == ^post_id and b.identity_id == ^identity_id and is_nil(b.deleted_at)
-      )
-      |> Repo.exists?()
-
-    is_bookmarked =
-      Bookmark
-      |> where([b], b.post_id == ^post_id and b.identity_id == ^identity_id)
-      |> Repo.exists?()
-
-    is_muted =
-      PostMute
-      |> where([m], m.post_id == ^post_id and m.identity_id == ^identity_id)
-      |> Repo.exists?()
-
-    current_reaction =
-      Reaction
-      |> where([r], r.post_id == ^post_id and r.identity_id == ^identity_id)
-      |> select([r], r.type)
-      |> Repo.one()
-
-    {is_boosted, is_bookmarked, is_muted, current_reaction}
-  end
-
   defp batch_user_state(post_ids, identity_id) when post_ids != [] do
     boosts =
       Boost
@@ -617,31 +461,6 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
 
   defp batch_user_state(_, _), do: {MapSet.new(), MapSet.new(), MapSet.new(), %{}}
 
-  defp reactions_for(post_id, current_identity_id) do
-    rows =
-      Reaction
-      |> where([r], r.post_id == ^post_id)
-      |> group_by([r], r.type)
-      |> select([r], {r.type, count(r.id)})
-      |> Repo.all()
-
-    Enum.map(rows, fn {type, count} ->
-      me =
-        if current_identity_id do
-          Reaction
-          |> where(
-            [r],
-            r.post_id == ^post_id and r.type == ^type and r.identity_id == ^current_identity_id
-          )
-          |> Repo.exists?()
-        else
-          false
-        end
-
-      %{name: type, count: count, me: me}
-    end)
-  end
-
   defp batch_reactions(post_ids, current_identity_id) when post_ids != [] do
     # Group reactions by post_id and type
     rows =
@@ -677,64 +496,53 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
 
   defp batch_reactions(_, _), do: %{}
 
-  # Polls. Skip the lookup for non-poll posts so the home feed
-  # doesn't pay an N+1 hit per row. For poll posts (local OR remote
-  # — both flavours land in the same table now that
-  # Federation.Inbox.persist_remote_poll runs on ingest) we shape
-  # the row into the Mastodon-style `poll` object the frontend's
-  # `Poll` type expects: `multiple` (not multiple_choice),
-  # `expired` boolean, `options[].title` (not `text`), per-viewer
-  # `voted` and `own_votes` indices.
-  defp poll_for(%{post_type: "poll", id: post_id}, viewer_id) do
-    case Repo.one(from p in Poll, where: p.post_id == ^post_id) do
-      nil ->
-        nil
+  # Polls, local or remote, in the Mastodon-style shape the frontend's `Poll`
+  # type expects: `multiple` (not multiple_choice), `expired`, `options[].title`
+  # (not `text`), and the viewer's `voted` and `own_votes` indices.
+  defp batch_polls([], _viewer_id), do: %{}
 
-      poll ->
-        options =
-          PollOption
-          |> where([o], o.poll_id == ^poll.id)
-          |> order_by([o], asc: o.position)
-          |> Repo.all()
+  defp batch_polls(post_ids, viewer_id) do
+    polls = Repo.all(from p in Poll, where: p.post_id in ^post_ids)
+    poll_ids = Enum.map(polls, & &1.id)
 
-        own_votes =
-          if viewer_id do
-            from(v in PollVote,
-              where: v.poll_id == ^poll.id and v.identity_id == ^viewer_id,
-              select: v.option_id
-            )
-            |> Repo.all()
-          else
-            []
-          end
+    options =
+      from(o in PollOption, where: o.poll_id in ^poll_ids, order_by: [asc: o.position])
+      |> Repo.all()
+      |> Enum.group_by(& &1.poll_id)
 
-        own_indices =
-          options
-          |> Enum.with_index()
-          |> Enum.flat_map(fn {opt, idx} ->
-            if opt.id in own_votes, do: [idx], else: []
-          end)
+    own_votes =
+      if viewer_id do
+        from(v in PollVote,
+          where: v.poll_id in ^poll_ids and v.identity_id == ^viewer_id,
+          select: v.option_id
+        )
+        |> Repo.all()
+        |> MapSet.new()
+      else
+        MapSet.new()
+      end
 
-        votes_count = Enum.reduce(options, 0, fn o, acc -> acc + (o.votes_count || 0) end)
-
-        %{
-          id: poll.id,
-          expires_at: poll.expires_at,
-          expired: poll_expired?(poll.expires_at),
-          multiple: poll.multiple_choice,
-          votes_count: votes_count,
-          voters_count: poll.voters_count,
-          voted: own_indices != [],
-          own_votes: own_indices,
-          options:
-            Enum.map(options, fn o ->
-              %{title: o.text, votes_count: o.votes_count}
-            end)
-        }
-    end
+    Map.new(polls, &{&1.post_id, render_poll(&1, Map.get(options, &1.id, []), own_votes)})
   end
 
-  defp poll_for(_post, _viewer_id), do: nil
+  defp render_poll(poll, options, own_votes) do
+    own_indices =
+      for {option, index} <- Enum.with_index(options),
+          MapSet.member?(own_votes, option.id),
+          do: index
+
+    %{
+      id: poll.id,
+      expires_at: poll.expires_at,
+      expired: poll_expired?(poll.expires_at),
+      multiple: poll.multiple_choice,
+      votes_count: options |> Enum.map(&(&1.votes_count || 0)) |> Enum.sum(),
+      voters_count: poll.voters_count,
+      voted: own_indices != [],
+      own_votes: own_indices,
+      options: Enum.map(options, &%{title: &1.text, votes_count: &1.votes_count})
+    }
+  end
 
   defp poll_expired?(nil), do: false
 
@@ -751,50 +559,29 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
 
   defp poll_expired?(_), do: false
 
-  defp card_for(post) do
-    # Wrap in rescue: a misbehaving link preview (varchar overflow,
-    # network error mid-fetch, malformed HTML) is not worth 500ing
-    # the whole timeline over. Treat any failure as "no card" and
-    # let the post serialize without one.
-    try do
-      case LinkPreviews.cached_preview_for_post(post) do
-        {:ok, preview} ->
-          %{
-            url: preview.url,
-            title: preview.title,
-            description: preview.description,
-            # The card image is a third-party site's; proxy it like post media.
-            image: HybridsocialWeb.Helpers.Account.remote_image(preview.image_url),
-            provider_name: preview.site_name
-          }
+  defp batch_cards(posts) do
+    urls =
+      for post <- posts,
+          [url | _] <- [LinkPreviews.extract_urls(post.content || "")],
+          into: %{},
+          do: {post.id, url}
 
-        _ ->
-          nil
-      end
-    rescue
-      e ->
-        require Logger
-        Logger.warning("card_for failed for post #{post.id}: #{Exception.message(e)}")
-        nil
+    previews = urls |> Map.values() |> LinkPreviews.cached_previews()
+
+    for {post_id, url} <- urls, {:ok, preview} <- [previews[url]], into: %{} do
+      {post_id,
+       %{
+         url: preview.url,
+         title: preview.title,
+         description: preview.description,
+         # The card image is a third-party site's; proxy it like post media.
+         image: HybridsocialWeb.Helpers.Account.remote_image(preview.image_url),
+         provider_name: preview.site_name
+       }}
     end
   end
 
   # --- Media attachments ---
-
-  # Per-image reply + reaction counts. No media → no queries, empty maps.
-  defp media_counts_for(_post_id, []), do: {%{}, %{}}
-
-  defp media_counts_for(post_id, _media_attachments) do
-    {media_reply_counts_for(post_id), media_reaction_counts_for(post_id)}
-  end
-
-  defp media_attachments_for(post_id) do
-    MediaFile
-    |> where([m], m.post_id == ^post_id and is_nil(m.deleted_at))
-    |> order_by([m], asc: m.inserted_at)
-    |> Repo.all()
-    |> Enum.map(&serialize_media_attachment/1)
-  end
 
   # `reply_count` counts direct replies only (it is Mastodon's
   # `replies_count`, and other clients rely on that), so a root post with two
@@ -805,14 +592,6 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
   # queried, so a feed page costs a single grouped count on the
   # `posts.root_id` index.
   defp thread_root?(post), do: is_nil(post.root_id) and (post.reply_count || 0) > 0
-
-  defp thread_reply_count(post) do
-    if thread_root?(post) do
-      Map.get(batch_thread_reply_counts([post]), post.id, post.reply_count)
-    else
-      post.reply_count
-    end
-  end
 
   defp thread_count_for(post, counts) do
     if thread_root?(post), do: Map.get(counts, post.id, post.reply_count), else: post.reply_count
@@ -844,55 +623,38 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
     |> Enum.group_by(& &1.post_id, &serialize_media_attachment/1)
   end
 
-  # --- Per-image reply counts ---
+  # --- Per-image counts ---
 
-  # Returns a %{media_id => count} map for replies that pinned
-  # themselves to a specific media on this post. Excludes replies
-  # whose target_media has since been deleted (the FK is nilify_all
-  # on media delete, so those rows fall out naturally).
-  defp media_reply_counts_for(post_id) do
-    Hybridsocial.Social.Post
-    |> where([p], p.parent_id == ^post_id)
-    |> where([p], not is_nil(p.target_media_id))
-    |> where([p], is_nil(p.deleted_at))
-    |> group_by([p], p.target_media_id)
-    |> select([p], {p.target_media_id, count(p.id)})
-    |> Repo.all()
-    |> Map.new()
+  # `%{post_id => %{media_id => count}}` of the replies to one of a post's
+  # images. A deleted image's replies lose their `target_media_id`.
+  defp batch_media_reply_counts([]), do: %{}
+
+  defp batch_media_reply_counts(post_ids) do
+    from(p in Hybridsocial.Social.Post,
+      where: p.parent_id in ^post_ids and not is_nil(p.target_media_id) and is_nil(p.deleted_at),
+      group_by: [p.parent_id, p.target_media_id],
+      select: {p.parent_id, p.target_media_id, count(p.id)}
+    )
+    |> counts_by_media()
   end
 
-  # Resolves a target_media_id to its 1-based position in the parent
-  # post's gallery + a preview url. Returns nil when the parent has
-  # been deleted or the media has been removed (FK is nilify_all so
-  # `target_media_id` may legitimately point to a row that no longer
-  # exists in `media`). Same ordering as `media_attachments_for/1`.
-  defp target_media_summary_for(nil, _media_id), do: nil
+  # The same for reactions to one image.
+  defp batch_media_reaction_counts([]), do: %{}
 
-  defp target_media_summary_for(parent_id, media_id) do
-    medias =
-      MediaFile
-      |> where([m], m.post_id == ^parent_id and is_nil(m.deleted_at))
-      |> order_by([m], asc: m.inserted_at)
-      |> Repo.all()
+  defp batch_media_reaction_counts(post_ids) do
+    from(r in Reaction,
+      where: r.post_id in ^post_ids and not is_nil(r.target_media_id),
+      group_by: [r.post_id, r.target_media_id],
+      select: {r.post_id, r.target_media_id, count(r.id)}
+    )
+    |> counts_by_media()
+  end
 
-    case Enum.find_index(medias, &(&1.id == media_id)) do
-      nil ->
-        nil
-
-      idx ->
-        media = Enum.at(medias, idx)
-
-        url =
-          if is_binary(media.remote_url) do
-            Hybridsocial.Media.MediaProxy.url(media.remote_url)
-          else
-            Hybridsocial.Media.media_url(media)
-          end
-
-        preview_url = thumbnail_url(media) || url
-
-        %{index: idx + 1, preview_url: preview_url}
-    end
+  defp counts_by_media(query) do
+    query
+    |> Repo.all()
+    |> Enum.group_by(&elem(&1, 0), fn {_post_id, media_id, count} -> {media_id, count} end)
+    |> Map.new(fn {post_id, counts} -> {post_id, Map.new(counts)} end)
   end
 
   # Build a `%{post_id => %{index, preview_url}}` map for every post
@@ -947,18 +709,6 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
         end
       end)
     end
-  end
-
-  # Returns a `%{media_id => count}` map of reactions scoped to a
-  # specific image on this post. Mirrors `media_reply_counts_for/1`.
-  defp media_reaction_counts_for(post_id) do
-    Hybridsocial.Social.Reaction
-    |> where([r], r.post_id == ^post_id)
-    |> where([r], not is_nil(r.target_media_id))
-    |> group_by([r], r.target_media_id)
-    |> select([r], {r.target_media_id, count(r.id)})
-    |> Repo.all()
-    |> Map.new()
   end
 
   def serialize_media_attachment(%MediaFile{} = media) do
@@ -1023,131 +773,102 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
 
   # Compact group/page summary so a post rendered in a feed can show
   # a "from <Group>" / "from <Page>" chip without the client needing
-  # an extra round trip. Wrapped in try/rescue so a schema mismatch
-  # (or a deleted row) can never 500 the whole timeline — the chip
-  # just renders nil and the post still ships.
-  defp group_summary_for(%{group_id: nil}), do: nil
+  # an extra round trip.
+  defp batch_groups(posts) do
+    case ids_of(posts, :group_id) do
+      [] ->
+        %{}
 
-  defp group_summary_for(%{group_id: id}) when is_binary(id) do
-    try do
-      case Repo.get(Hybridsocial.Groups.Group, id) do
-        nil ->
-          nil
-
-        g ->
-          %{
-            id: g.id,
-            name: g.name,
-            avatar_url: HybridsocialWeb.Helpers.Account.remote_image(g.avatar_url),
-            visibility: g.visibility
-          }
-      end
-    rescue
-      _ -> nil
+      ids ->
+        for g <- Repo.all(from g in Hybridsocial.Groups.Group, where: g.id in ^ids), into: %{} do
+          {g.id,
+           %{
+             id: g.id,
+             name: g.name,
+             avatar_url: HybridsocialWeb.Helpers.Account.remote_image(g.avatar_url),
+             visibility: g.visibility
+           }}
+        end
     end
   end
 
-  defp group_summary_for(_), do: nil
+  # `can_edit` tells the client whether THIS viewer may edit/delete the
+  # post (it's authored as the page, so the strict author == viewer
+  # check the UI uses otherwise fails). Mirrors get_owned_post's page path.
+  defp batch_pages(posts, viewer_id) do
+    ids = ids_of(posts, :page_id)
+    editable = Hybridsocial.Pages.editable_page_ids(ids, viewer_id)
 
-  # Pages are stored as Identity rows with type="organization" — there
-  # is no Hybridsocial.Pages.Page schema. Use Pages.get_page/1 which
-  # preloads the organization, and synthesize a {id, name, avatar} chip
-  # off the identity / organization fields.
-  defp page_summary_for(%{page_id: nil}, _viewer_id), do: nil
-
-  defp page_summary_for(%{page_id: id}, viewer_id) when is_binary(id) do
-    try do
-      case Hybridsocial.Pages.get_page(id) do
-        nil ->
-          nil
-
-        identity ->
-          name =
-            case Map.get(identity, :organization) do
-              %{name: n} when is_binary(n) and n != "" -> n
-              _ -> identity.display_name || identity.handle
-            end
-
-          # `can_edit` tells the client whether THIS viewer may edit/delete the
-          # post (it's authored as the page, so the strict author == viewer
-          # check the UI uses otherwise fails). Mirrors get_owned_post's
-          # page path: anyone Pages.can_edit? can edit and delete its posts.
-          can_edit = is_binary(viewer_id) and Hybridsocial.Pages.can_edit?(id, viewer_id)
-
-          %{
-            id: identity.id,
-            name: name,
-            avatar_url: HybridsocialWeb.Helpers.Account.remote_image(identity.avatar_url),
-            can_edit: can_edit
-          }
-      end
-    rescue
-      _ -> nil
+    for page <- Hybridsocial.Pages.get_pages(ids), into: %{} do
+      {page.id,
+       %{
+         id: page.id,
+         name: page.display_name || page.handle,
+         avatar_url: HybridsocialWeb.Helpers.Account.remote_image(page.avatar_url),
+         can_edit: MapSet.member?(editable, page.id)
+       }}
     end
   end
 
-  defp page_summary_for(_, _viewer_id), do: nil
-
-  defp tags_for(post_id) do
-    {:ok, post_uuid} = Ecto.UUID.dump(post_id)
-
-    query =
-      from ph in "post_hashtags",
-        join: h in Hybridsocial.Social.Hashtag,
-        on: h.id == ph.hashtag_id,
-        where: ph.post_id == ^post_uuid,
-        select: %{name: h.name, display_name: h.display_name}
-
+  defp batch_tags(post_ids) do
     base_url = HybridsocialWeb.Endpoint.url()
 
-    Repo.all(query)
-    |> Enum.map(fn tag ->
+    from(ph in "post_hashtags",
+      join: h in Hybridsocial.Social.Hashtag,
+      on: h.id == ph.hashtag_id,
+      where: ph.post_id in type(^post_ids, {:array, Ecto.UUID}),
+      select: {type(ph.post_id, Ecto.UUID), h.name, h.display_name}
+    )
+    |> Repo.all()
+    |> Enum.group_by(&elem(&1, 0), fn {_post_id, name, display_name} ->
       # Display the first-seen casing if recorded, else fall back to
       # the lowercase canonical. URL stays canonical for routing.
-      %{
-        name: tag.display_name || tag.name,
-        slug: tag.name,
-        url: "#{base_url}/tags/#{tag.name}"
-      }
+      %{name: display_name || name, slug: name, url: "#{base_url}/tags/#{name}"}
     end)
   end
 
-  defp emojis_in_content(content) do
-    # Find :shortcode: patterns in content
-    shortcodes =
-      ~r/:([a-zA-Z0-9_]+):/
-      |> Regex.scan(content)
-      |> Enum.map(fn [_, code] -> code end)
-      |> Enum.uniq()
+  # The enabled custom emojis named in any of the posts, by shortcode.
+  defp batch_emojis(posts) do
+    case posts |> Enum.flat_map(&shortcodes(&1.content)) |> Enum.uniq() do
+      [] ->
+        %{}
 
-    if shortcodes != [] do
-      CustomEmoji
-      |> where([e], e.shortcode in ^shortcodes and e.enabled == true)
-      |> Repo.all()
-      |> Enum.map(fn emoji ->
-        %{
-          shortcode: emoji.shortcode,
-          url: emoji.image_url,
-          static_url: emoji.image_url,
-          category: emoji.category
-        }
-      end)
-    else
-      []
+      shortcodes ->
+        from(e in CustomEmoji, where: e.shortcode in ^shortcodes and e.enabled == true)
+        |> Repo.all()
+        |> Map.new(&{&1.shortcode, &1})
     end
   end
 
-  defp in_reply_to_account_id(%{parent: %Hybridsocial.Social.Post{identity_id: id}}), do: id
-  defp in_reply_to_account_id(%{parent_id: nil}), do: nil
-
-  defp in_reply_to_account_id(%{parent_id: parent_id}) when is_binary(parent_id) do
-    Hybridsocial.Social.Post
-    |> where([p], p.id == ^parent_id)
-    |> select([p], p.identity_id)
-    |> Repo.one()
+  defp shortcodes(content) do
+    for [_, code] <- Regex.scan(~r/:([a-zA-Z0-9_]+):/, content || ""), uniq: true, do: code
   end
 
-  defp in_reply_to_account_id(_), do: nil
+  defp emojis_in_content(content, emojis) do
+    for code <- shortcodes(content), emoji = emojis[code] do
+      %{
+        shortcode: emoji.shortcode,
+        url: emoji.image_url,
+        static_url: emoji.image_url,
+        category: emoji.category
+      }
+    end
+  end
+
+  defp batch_parent_authors(posts) do
+    case ids_of(posts, :parent_id) do
+      [] ->
+        %{}
+
+      ids ->
+        from(p in Hybridsocial.Social.Post, where: p.id in ^ids, select: {p.id, p.identity_id})
+        |> Repo.all()
+        |> Map.new()
+    end
+  end
+
+  defp ids_of(posts, field),
+    do: posts |> Enum.map(&Map.get(&1, field)) |> Enum.reject(&is_nil/1) |> Enum.uniq()
 
   defp extract_domain(identity) do
     url = Map.get(identity, :url, nil)
@@ -1185,9 +906,9 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
   # The per-post manifest wins on shortcode conflicts so a federated
   # `:fire:` keeps its source-instance glyph instead of being replaced
   # by ours.
-  defp emojis_for_post(post) do
+  defp emojis_for_post(post, emojis) do
     federated = serialize_post_emojis(Map.get(post, :emojis))
-    local = emojis_in_content(post.content || "")
+    local = emojis_in_content(post.content, emojis)
 
     seen = MapSet.new(Enum.map(federated, & &1.shortcode))
 

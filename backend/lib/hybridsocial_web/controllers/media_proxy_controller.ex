@@ -2,6 +2,7 @@ defmodule HybridsocialWeb.MediaProxyController do
   use HybridsocialWeb, :controller
 
   alias Hybridsocial.Antivirus
+  alias Hybridsocial.Cache
   alias Hybridsocial.Config
   alias Hybridsocial.Federation.InstancePolicy
   alias Hybridsocial.Media.Backends.Local
@@ -53,21 +54,9 @@ defmodule HybridsocialWeb.MediaProxyController do
       # placeholder titled for the media kind (see handle_error/2).
       conn = assign(conn, :proxy_remote_url, remote_url)
 
-      case MediaProxyCache.lookup(remote_url) do
-        {:hit, %{path: path, content_type: content_type, hash: hash}} ->
-          # Bump LRU bookkeeping but don't block the response on the
-          # write — touch failures are harmless (just costs us a
-          # re-fetch later if eviction comes for it before we
-          # rewrite the timestamp).
-          Task.start(fn -> MediaProxyCache.touch(hash) end)
-
-          conn
-          |> put_response_headers(sanitize_content_type(content_type))
-          |> serve_with_range(path)
-
-        :miss ->
-          serve_and_cache(conn, remote_url)
-      end
+      if MediaProxyCache.enabled?(),
+        do: serve_from_cache(conn, remote_url),
+        else: serve_uncached(conn, remote_url)
     else
       {:error, reason} -> handle_error(conn, reason)
     end
@@ -75,56 +64,93 @@ defmodule HybridsocialWeb.MediaProxyController do
 
   defp check_enabled, do: if(MediaProxy.enabled?(), do: :ok, else: {:error, :disabled})
 
+  # A picture that many see at once, as in a popular post, is fetched once.
+  #
+  # Safe send_file: the path is built by MediaProxyCache from a SHA-256 of the
+  # verified remote URL — never user input.
   # sobelow_skip ["Traversal.SendFile"]
-  defp serve_and_cache(conn, remote_url) do
-    # Stream the upstream body straight to a tmp file (no in-memory
-    # buffering), AV-scan the file once, then promote it into the
-    # cache and serve via send_file. From this point on every hit
-    # for the URL skips both the network and the scanner.
-    #
-    # Safe send_file: cache_path is built by MediaProxyCache from a
-    # SHA-256 of the verified remote URL — never user input.
-    with {:ok, %{tmp_path: tmp_path, content_type: ct, byte_size: size}} <-
-           stream_remote_to_tmp(remote_url),
-         :ok <- scan_file_or_cleanup(tmp_path) do
-      content_type = sanitize_content_type(ct)
+  defp serve_from_cache(conn, remote_url) do
+    result =
+      cached(remote_url) ||
+        Cache.once(
+          failed_key(remote_url),
+          fn -> cached(remote_url) || recent_failure(remote_url) end,
+          fn -> fetch_into_cache(remote_url) end
+        )
 
-      if MediaProxyCache.enabled?() do
-        serve_cached(conn, remote_url, tmp_path, content_type, size)
-      else
-        serve_uncached(conn, tmp_path, content_type)
-      end
-    else
-      {:error, reason} -> handle_error(conn, reason)
-    end
-  end
-
-  # sobelow_skip ["Traversal.SendFile"]
-  defp serve_cached(conn, remote_url, tmp_path, content_type, size) do
-    case MediaProxyCache.store_path(remote_url, tmp_path, content_type, size) do
-      {:ok, %{path: cache_path}} ->
+    case result do
+      {:ok, path, content_type} ->
         conn
-        |> put_response_headers(content_type)
-        |> serve_with_range(cache_path)
+        |> put_response_headers(sanitize_content_type(content_type))
+        |> serve_with_range(path)
 
       {:error, reason} ->
         handle_error(conn, reason)
     end
   end
 
+  defp cached(remote_url) do
+    case MediaProxyCache.lookup(remote_url) do
+      {:hit, %{path: path, content_type: content_type, hash: hash}} ->
+        # Bump LRU bookkeeping but don't block the response on the
+        # write — touch failures are harmless (just costs us a
+        # re-fetch later if eviction comes for it before we
+        # rewrite the timestamp).
+        Task.start(fn -> MediaProxyCache.touch(hash) end)
+        {:ok, path, content_type}
+
+      :miss ->
+        nil
+    end
+  end
+
+  # So that those who waited for a server that doesn't answer don't ask it too.
+  defp recent_failure(remote_url) do
+    if Cache.get(failed_key(remote_url)), do: {:error, :fetch_failed}
+  end
+
+  defp failed_key(remote_url),
+    do: "media_proxy:" <> Base.encode16(:crypto.hash(:sha256, remote_url), case: :lower)
+
+  defp fetch_into_cache(remote_url) do
+    with {:ok, %{tmp_path: tmp_path, content_type: ct, byte_size: size}} <- download(remote_url),
+         content_type = sanitize_content_type(ct),
+         {:ok, %{path: path}} <-
+           MediaProxyCache.store_path(remote_url, tmp_path, content_type, size) do
+      {:ok, path, content_type}
+    else
+      {:error, reason} ->
+        Cache.set(failed_key(remote_url), true, 5)
+        {:error, reason}
+    end
+  end
+
+  # Straight to a tmp file (no in-memory buffering), then through the scanner.
+  defp download(remote_url) do
+    with {:ok, %{tmp_path: tmp_path} = file} <- stream_remote_to_tmp(remote_url),
+         :ok <- scan_file_or_cleanup(tmp_path),
+         do: {:ok, file}
+  end
+
   # With `media_proxy_cache_enabled` off there's no cache file to promote
   # into, so serve the scanned tmp download directly and delete it once
   # it's sent. `after` also covers a client that hangs up mid-transfer.
-  # (Handing the tmp file to `store_path/4` here used to delete it and
-  # return a bare `:ok` that matched no clause: a 500 on every request.)
   # sobelow_skip ["Traversal.SendFile", "Traversal.FileModule"]
   # Safe: tmp_path comes from new_tmp_path/0 (random name in our own dir).
-  defp serve_uncached(conn, tmp_path, content_type) do
-    conn
-    |> put_response_headers(content_type)
-    |> serve_with_range(tmp_path)
-  after
-    File.rm(tmp_path)
+  defp serve_uncached(conn, remote_url) do
+    case download(remote_url) do
+      {:ok, %{tmp_path: tmp_path, content_type: content_type}} ->
+        try do
+          conn
+          |> put_response_headers(sanitize_content_type(content_type))
+          |> serve_with_range(tmp_path)
+        after
+          File.rm(tmp_path)
+        end
+
+      {:error, reason} ->
+        handle_error(conn, reason)
+    end
   end
 
   # send_file/3 ignores Range headers — Plug.Static handles them but

@@ -485,36 +485,6 @@ defmodule Hybridsocial.PagesTest do
       assert count_queries(fn -> Pages.editable_page_ids([hd(ids)], owner.id) end) == 2
       assert count_queries(fn -> Pages.editable_page_ids(ids, owner.id) end) == 2
     end
-
-    # Counts Repo queries issued by `fun` on this process.
-    defp count_queries(fun) do
-      ref = make_ref()
-      test_pid = self()
-      handler_id = {:query_counter, ref}
-
-      :telemetry.attach(
-        handler_id,
-        [:hybridsocial, :repo, :query],
-        fn _event, _measurements, _metadata, _config -> send(test_pid, {ref, :query}) end,
-        nil
-      )
-
-      try do
-        fun.()
-      after
-        :telemetry.detach(handler_id)
-      end
-
-      drain_queries(ref, 0)
-    end
-
-    defp drain_queries(ref, acc) do
-      receive do
-        {^ref, :query} -> drain_queries(ref, acc + 1)
-      after
-        0 -> acc
-      end
-    end
   end
 
   # ---------------------------------------------------------------------------
