@@ -4,14 +4,18 @@ defmodule Hybridsocial.Social.Bookmarks do
   """
   import Ecto.Query
   alias Hybridsocial.Repo
-  alias Hybridsocial.Social.Bookmark
+  alias Hybridsocial.Social.{Bookmark, Posts}
 
   @default_page_size 20
 
   def bookmark(identity_id, post_id) do
-    %Bookmark{}
-    |> Bookmark.changeset(%{identity_id: identity_id, post_id: post_id})
-    |> Repo.insert()
+    if Posts.get_post_for_viewer(post_id, identity_id) do
+      %Bookmark{}
+      |> Bookmark.changeset(%{identity_id: identity_id, post_id: post_id})
+      |> Repo.insert()
+    else
+      {:error, :not_found}
+    end
   end
 
   def unbookmark(identity_id, post_id) do
@@ -55,7 +59,14 @@ defmodule Hybridsocial.Social.Bookmarks do
         last -> last.inserted_at
       end
 
-    %{bookmarks: bookmarks, next_cursor: next_cursor}
+    # Checked again here: the reader may have lost access since, and older rows
+    # were saved without a check.
+    readable =
+      Enum.filter(bookmarks, fn %{post: post} ->
+        is_nil(post.deleted_at) and Posts.viewer_can_read?(post, identity_id)
+      end)
+
+    %{bookmarks: readable, next_cursor: next_cursor}
   end
 
   defp get_bookmark(identity_id, post_id) do

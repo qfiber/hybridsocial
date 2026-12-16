@@ -162,7 +162,8 @@ defmodule Hybridsocial.Content.LinkPreviews do
         timeout: @fetch_timeout,
         max_body_length: @max_response_size,
         follow_redirect: true,
-        max_redirect: 3
+        max_redirect: 3,
+        external: true
       ]
 
       case Hybridsocial.HTTP.get(url, headers, options) do

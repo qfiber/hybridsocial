@@ -300,20 +300,14 @@ defmodule Hybridsocial.Federation.HTTPSignature do
   # actor, which is served to anyone without a signature.
   defp fetch_public_key(key_id) do
     actor_url = key_id |> String.split("#") |> List.first()
-    host = URI.parse(actor_url).host || ""
 
-    # Reject requests to private/internal hosts to prevent SSRF
-    if private_host?(host) do
-      {:error, :private_host}
-    else
-      opts =
-        [timeout: 5_000, recv_timeout: 5_000, max_body_length: 100_000] ++
-          Application.get_env(:hybridsocial, :http_signature_fetch_options, [])
+    opts =
+      [timeout: 5_000, recv_timeout: 5_000, max_body_length: 100_000] ++
+        Application.get_env(:hybridsocial, :http_signature_fetch_options, [])
 
-      case Hybridsocial.Federation.SignedFetch.get(actor_url, opts) do
-        {:ok, %{status_code: 200, body: body}} -> extract_public_key(body, key_id)
-        _ -> {:error, :fetch_failed}
-      end
+    case Hybridsocial.Federation.SignedFetch.get(actor_url, opts) do
+      {:ok, %{status_code: 200, body: body}} -> extract_public_key(body, key_id)
+      _ -> {:error, :fetch_failed}
     end
   end
 
@@ -328,13 +322,6 @@ defmodule Hybridsocial.Federation.HTTPSignature do
     else
       _ -> {:error, :invalid_actor}
     end
-  end
-
-  defp private_host?(host) do
-    host in ["localhost", "127.0.0.1", "::1", "0.0.0.0"] or
-      String.starts_with?(host, "10.") or
-      String.starts_with?(host, "192.168.") or
-      Regex.match?(~r/^172\.(1[6-9]|2[0-9]|3[01])\./, host)
   end
 
   defp verify_signature(conn, sig_params, public_key_pem) do

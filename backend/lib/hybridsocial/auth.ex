@@ -41,6 +41,20 @@ defmodule Hybridsocial.Auth do
     |> Repo.one()
   end
 
+  @doc """
+  The account behind an access token, for the few places that don't go through
+  `Plugs.Auth`: the session must be live and the account not suspended.
+  """
+  def authenticate_access_token(token) do
+    with {:ok, %{"sub" => identity_id}} <- Token.verify_access_token(token),
+         true <- access_token_active?(Token.hash_token(token)),
+         true <- Accounts.active_identity?(identity_id) do
+      {:ok, identity_id}
+    else
+      _ -> {:error, :unauthorized}
+    end
+  end
+
   def login(email, password) do
     with {:ok, user} <- Accounts.authenticate_user(email, password) do
       if user.otp_enabled do
@@ -192,6 +206,10 @@ defmodule Hybridsocial.Auth do
     |> where([t], is_nil(t.revoked_at))
     |> where([t], is_nil(t.rotated_at) or t.rotated_at >= ^cutoff)
     |> Repo.one()
+    |> case do
+      %OAuthToken{} = token -> if Accounts.active_identity?(token.identity_id), do: token
+      nil -> nil
+    end
   end
 
   defp mark_rotated(oauth_token) do

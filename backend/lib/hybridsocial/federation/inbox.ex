@@ -816,7 +816,7 @@ defmodule Hybridsocial.Federation.Inbox do
        when is_binary(actor_ap_id) and is_binary(object_ap_id) do
     with {:ok, remote_identity} <- resolve_or_create_remote_identity(actor_ap_id),
          {:ok, post} <- resolve_local_post(object_ap_id) do
-      Hybridsocial.Social.Posts.react(post.id, remote_identity.id, "like")
+      Hybridsocial.Social.Posts.react(post.id, remote_identity.id, "like", remote: true)
     end
   end
 
@@ -834,7 +834,7 @@ defmodule Hybridsocial.Federation.Inbox do
 
     with {:ok, remote_identity} <- resolve_or_create_remote_identity(actor_ap_id),
          {:ok, post} <- resolve_local_post(object_ap_id) do
-      Hybridsocial.Social.Posts.react(post.id, remote_identity.id, reaction_type)
+      Hybridsocial.Social.Posts.react(post.id, remote_identity.id, reaction_type, remote: true)
     end
   end
 
@@ -1338,7 +1338,11 @@ defmodule Hybridsocial.Federation.Inbox do
         {"User-Agent", Hybridsocial.Instance.user_agent()}
       ]
 
-      case Hybridsocial.HTTP.get(url, headers, recv_timeout: 10_000, timeout: 10_000) do
+      case Hybridsocial.HTTP.get(url, headers,
+             recv_timeout: 10_000,
+             timeout: 10_000,
+             external: true
+           ) do
         {:ok, %{status_code: 200, body: body}} ->
           case Jason.decode(body) do
             {:ok, account} ->
@@ -1377,7 +1381,8 @@ defmodule Hybridsocial.Federation.Inbox do
     case Hybridsocial.HTTP.get(url, headers,
            recv_timeout: 10_000,
            timeout: 10_000,
-           follow_redirect: true
+           follow_redirect: true,
+           external: true
          ) do
       {:ok, %{status_code: 200, body: body}} ->
         Jason.decode(body)

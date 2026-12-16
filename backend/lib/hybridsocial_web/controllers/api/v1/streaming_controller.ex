@@ -98,6 +98,10 @@ defmodule HybridsocialWeb.Api.V1.StreamingController do
   end
 
   defp start_sse(conn) do
+    if identity = conn.assigns[:current_identity] do
+      Phoenix.PubSub.subscribe(Hybridsocial.PubSub, "session:#{identity.id}")
+    end
+
     conn
     |> put_resp_content_type("text/event-stream")
     |> put_resp_header("cache-control", "no-cache")
@@ -151,6 +155,9 @@ defmodule HybridsocialWeb.Api.V1.StreamingController do
               conn
           end
         end
+
+      :account_suspended ->
+        conn
 
       :heartbeat ->
         heartbeat(conn, viewer_id, public_stream?)

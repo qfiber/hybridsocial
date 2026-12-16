@@ -2,7 +2,7 @@ defmodule HybridsocialWeb.Plugs.Auth do
   @moduledoc """
   Plug that authenticates requests via Bearer token.
   Sets `conn.assigns.current_identity` on success.
-  Uses Valkey cache to avoid DB lookup on every request.
+  Caches session validity in Valkey.
   """
   import Plug.Conn
   alias Hybridsocial.Auth.Token
@@ -17,7 +17,8 @@ defmodule HybridsocialWeb.Plugs.Auth do
     with {:ok, token} <- extract_token(conn),
          {:ok, claims} <- Token.verify_access_token(token),
          session when session != nil <- active_session(token),
-         identity when not is_nil(identity) <- fetch_identity(claims["sub"]) do
+         # Read fresh each time, so a suspension takes effect at once.
+         %{is_suspended: false} = identity <- Accounts.get_identity(claims["sub"]) do
       # Update last activity (async, throttled via cache)
       token_hash = Token.hash_token(token)
       maybe_touch_session(token_hash, conn)
@@ -135,39 +136,6 @@ defmodule HybridsocialWeb.Plugs.Auth do
           nil -> {:error, :no_token}
           token -> {:ok, token}
         end
-    end
-  end
-
-  defp fetch_identity(identity_id) do
-    case safe_cache_get(identity_id) do
-      nil ->
-        case Accounts.get_identity(identity_id) do
-          nil ->
-            nil
-
-          identity ->
-            safe_cache_set(identity_id, identity)
-            identity
-        end
-
-      cached ->
-        cached
-    end
-  end
-
-  defp safe_cache_get(identity_id) do
-    try do
-      TokenCache.get_cached_identity(identity_id)
-    rescue
-      _ -> nil
-    end
-  end
-
-  defp safe_cache_set(identity_id, identity) do
-    try do
-      TokenCache.cache_identity(identity_id, identity)
-    rescue
-      _ -> :ok
     end
   end
 end

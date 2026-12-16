@@ -14,6 +14,11 @@ defmodule HybridsocialWeb.Api.V1.BookmarkController do
         |> put_status(:ok)
         |> json(%{id: bookmark.id, post_id: bookmark.post_id})
 
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(%{error: "status.not_found"})
+
       {:error, changeset} ->
         conn
         |> put_status(:unprocessable_entity)

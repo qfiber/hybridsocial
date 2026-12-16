@@ -767,11 +767,27 @@ defmodule Hybridsocial.Accounts do
     end)
     |> Repo.transaction()
     |> case do
-      {:ok, %{identity: identity}} -> {:ok, identity}
-      {:error, :identity, changeset, _} -> {:error, changeset}
-      {:error, _, reason, _} -> {:error, reason}
+      {:ok, %{identity: identity, cascade_children: child_ids}} ->
+        Enum.each([identity.id | child_ids], &close_live_connections/1)
+        {:ok, identity}
+
+      {:error, :identity, changeset, _} ->
+        {:error, changeset}
+
+      {:error, _, reason, _} ->
+        {:error, reason}
     end
   end
+
+  # New requests are refused by `Plugs.Auth`; these were let in before.
+  defp close_live_connections(identity_id) do
+    Phoenix.PubSub.broadcast(Hybridsocial.PubSub, "session:#{identity_id}", :account_suspended)
+    HybridsocialWeb.Endpoint.broadcast("user_socket:#{identity_id}", "disconnect", %{})
+  end
+
+  @doc "Whether the account exists and is neither deleted nor suspended."
+  def active_identity?(identity_id),
+    do: match?(%Identity{is_suspended: false}, get_identity(identity_id))
 
   def unsuspend_identity(identity) do
     Ecto.Multi.new()
@@ -790,12 +806,13 @@ defmodule Hybridsocial.Accounts do
   defp cascade_suspend_children(parent_id) do
     now = DateTime.utc_now() |> DateTime.truncate(:microsecond)
 
-    {count, _} =
+    {_count, ids} =
       Identity
       |> where([i], i.parent_identity_id == ^parent_id and is_nil(i.deleted_at))
+      |> select([i], i.id)
       |> Repo.update_all(set: [is_suspended: true, suspended_at: now])
 
-    {:ok, count}
+    {:ok, ids}
   end
 
   defp cascade_unsuspend_children(parent_id) do

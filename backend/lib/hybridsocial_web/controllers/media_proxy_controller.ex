@@ -272,6 +272,7 @@ defmodule HybridsocialWeb.MediaProxyController do
   # remote post, and an allowed host may redirect to one inside our network.
   defp fetch(url, headers, collector, redirects_left) do
     with {:ok, ip} <- UrlValidator.resolve(url),
+         {pinned_url, pinned_headers} = Hybridsocial.HTTP.pin_address(url, ip, headers),
          {:ok, resp} <-
            [
              method: :get,
@@ -282,7 +283,7 @@ defmodule HybridsocialWeb.MediaProxyController do
              retry: false,
              into: collector
            ]
-           |> Keyword.merge(pin_address(url, ip, headers))
+           |> Keyword.merge(url: pinned_url, headers: pinned_headers)
            |> Keyword.merge(req_test_options())
            |> Req.request() do
       case resp.status in [301, 302, 303, 307, 308] && Req.Response.get_header(resp, "location") do
@@ -295,24 +296,6 @@ defmodule HybridsocialWeb.MediaProxyController do
         _ ->
           {:ok, resp}
       end
-    end
-  end
-
-  # Over http, connect to the address we just checked: the name could resolve to
-  # an internal one by now. Over https the certificate check covers that, since
-  # an internal service has no certificate for the remote name.
-  defp pin_address(url, ip, headers) do
-    case URI.parse(url) do
-      %URI{scheme: "http", host: host, port: port} = uri ->
-        host_header = if port == 80, do: host, else: "#{host}:#{port}"
-
-        [
-          url: %{uri | host: ip |> :inet.ntoa() |> to_string(), authority: nil},
-          headers: [{"Host", host_header} | headers]
-        ]
-
-      _ ->
-        [url: url, headers: headers]
     end
   end
 

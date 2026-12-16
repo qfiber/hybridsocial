@@ -37,7 +37,7 @@ defmodule Hybridsocial.Federation.HTTPSignatureVerifyTest do
       Application.delete_env(:hybridsocial, :http_signature_fetch_options)
     end)
 
-    actor = "https://secure.example/users/u#{System.unique_integer([:positive])}"
+    actor = "https://203.0.113.10/users/u#{System.unique_integer([:positive])}"
     {private_pem, public_pem} = keypair()
 
     %{

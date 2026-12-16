@@ -1245,11 +1245,7 @@ defmodule Hybridsocial.Social.Posts do
   # Reacting to a group-scoped post requires approved membership — a banned
   # member could otherwise keep reacting to the group's content indefinitely.
   #
-  # Deliberately narrow: this checks group membership only, not general
-  # readability via `viewer_can_read?/2`. `react/4` is also the federation
-  # inbox's entry point for remote Likes (inbox.ex), and gating those on a
-  # local readability predicate would drop legitimate remote reactions. A
-  # remote actor who *is* an approved member still passes.
+  # A remote actor who *is* an approved member still passes.
   defp check_group_reaction_allowed(%Post{group_id: gid, visibility: "group"}, identity_id)
        when is_binary(gid) do
     if Hybridsocial.Groups.can_do_in_group?(gid, identity_id, :react),
@@ -1259,11 +1255,19 @@ defmodule Hybridsocial.Social.Posts do
 
   defp check_group_reaction_allowed(_post, _identity_id), do: :ok
 
+  # Only someone who can read a post may react to it. The federation inbox passes
+  # `remote: true` to skip this: we don't always know why a remote account was
+  # sent a post, so the check would drop legitimate remote Likes.
+  defp check_reaction_readable(post, identity_id, opts) do
+    if opts[:remote] || viewer_can_read?(post, identity_id), do: :ok, else: {:error, :not_found}
+  end
+
   def react(post_id, identity_id, type, opts \\ []) do
     target_media_id = Keyword.get(opts, :target_media_id)
 
     with {:ok, post} <- get_existing_post(post_id),
          :ok <- check_group_reaction_allowed(post, identity_id),
+         :ok <- check_reaction_readable(post, identity_id, opts),
          :ok <- validate_target_media(post_id, target_media_id) do
       case get_existing_reaction(post_id, identity_id, target_media_id) do
         nil ->
@@ -1593,6 +1597,7 @@ defmodule Hybridsocial.Social.Posts do
     |> where([p], p.id in ^post_ids and is_nil(p.deleted_at))
     |> preload([:identity, :quote])
     |> Repo.all()
+    |> Enum.filter(&viewer_can_read?(&1, identity_id))
     |> Enum.sort_by(fn p -> Enum.find_index(post_ids, &(&1 == p.id)) end)
   end
 

@@ -23,6 +23,27 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
     end
   end
 
+  # See `RBAC.check_holds_all/2`.
+  defp require_power_over(conn, target_id) do
+    RBAC.check_holds_all(conn.assigns.current_identity.id, RBAC.get_permissions(target_id))
+  end
+
+  # An unknown role passes: the action itself answers "not found".
+  defp require_power_of_role(conn, role_name) when is_binary(role_name) do
+    case RBAC.get_role(role_name) do
+      {:ok, role} ->
+        RBAC.check_holds_all(
+          conn.assigns.current_identity.id,
+          RBAC.role_permission_names(role.id)
+        )
+
+      _ ->
+        :ok
+    end
+  end
+
+  defp require_power_of_role(_conn, _role_name), do: :ok
+
   defp deny(conn, permission) do
     conn
     |> put_status(:forbidden)
@@ -1647,7 +1668,8 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
         _ -> "users.view"
       end
 
-    with :ok <- require_permission(conn, required) do
+    with :ok <- require_permission(conn, required),
+         :ok <- require_power_over(conn, id) do
       admin_id = conn.assigns.current_identity.id
 
       case Accounts.get_identity(id) do
@@ -1669,7 +1691,8 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
   soft-deleted so DM history renders as "Deleted User".
   """
   def delete_account(conn, %{"id" => id}) do
-    with :ok <- require_permission(conn, "users.delete") do
+    with :ok <- require_permission(conn, "users.delete"),
+         :ok <- require_power_over(conn, id) do
       admin_id = conn.assigns.current_identity.id
 
       if id == admin_id do
@@ -4280,7 +4303,8 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
   end
 
   def reject_account(conn, %{"id" => id} = params) do
-    with :ok <- require_permission(conn, "users.suspend") do
+    with :ok <- require_permission(conn, "users.suspend"),
+         :ok <- require_power_over(conn, id) do
       reason = params["reason"] || ""
 
       # Fire the rejection email BEFORE soft-deleting, because
@@ -5164,7 +5188,8 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
   end
 
   def reset_user_password(conn, %{"id" => id}) do
-    with :ok <- require_permission(conn, "users.manage") do
+    with :ok <- require_permission(conn, "users.manage"),
+         :ok <- require_power_over(conn, id) do
       case Accounts.get_identity(id) do
         nil ->
           conn |> put_status(:not_found) |> json(%{error: "account.not_found"})
@@ -5233,7 +5258,8 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
   end
 
   def change_user_email(conn, %{"id" => id} = params) do
-    with :ok <- require_permission(conn, "users.manage") do
+    with :ok <- require_permission(conn, "users.manage"),
+         :ok <- require_power_over(conn, id) do
       new_email = params["email"]
 
       if is_nil(new_email) or new_email == "" do
@@ -5279,7 +5305,8 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
   end
 
   def disable_user_2fa(conn, %{"id" => id}) do
-    with :ok <- require_permission(conn, "users.manage") do
+    with :ok <- require_permission(conn, "users.manage"),
+         :ok <- require_power_over(conn, id) do
       case Accounts.get_identity(id) do
         nil ->
           conn |> put_status(:not_found) |> json(%{error: "account.not_found"})
@@ -5451,8 +5478,10 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
 
           assigned =
             Enum.reduce(roles, [], fn role_name, acc ->
-              case RBAC.assign_role(identity.id, role_name, admin_id) do
-                {:ok, _} -> [role_name | acc]
+              with :ok <- require_power_of_role(conn, role_name),
+                   {:ok, _} <- RBAC.assign_role(identity.id, role_name, admin_id) do
+                [role_name | acc]
+              else
                 _ -> acc
               end
             end)
@@ -5524,7 +5553,8 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
   end
 
   def assign_user_role(conn, %{"id" => id} = params) do
-    with :ok <- require_permission(conn, "users.manage") do
+    with :ok <- require_permission(conn, "users.manage"),
+         :ok <- require_power_of_role(conn, params["role"]) do
       role_name = params["role"]
 
       if is_nil(role_name) or role_name == "" do
@@ -5561,7 +5591,8 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
   end
 
   def remove_user_role(conn, %{"id" => id} = params) do
-    with :ok <- require_permission(conn, "users.manage") do
+    with :ok <- require_permission(conn, "users.manage"),
+         :ok <- require_power_of_role(conn, params["role"]) do
       role_name = params["role"]
 
       if is_nil(role_name) or role_name == "" do

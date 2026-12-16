@@ -13,6 +13,15 @@ defmodule HybridsocialWeb.Api.V1.Admin.RolesController do
     end
   end
 
+  # See `RBAC.check_holds_all/2`.
+  defp require_holds(conn, permission_names) do
+    RBAC.check_holds_all(conn.assigns.current_identity.id, permission_names)
+  end
+
+  defp require_holds_role(conn, role_id) do
+    require_holds(conn, RBAC.role_permission_names(role_id))
+  end
+
   defp deny(conn, permission) do
     conn
     |> put_status(:forbidden)
@@ -51,7 +60,8 @@ defmodule HybridsocialWeb.Api.V1.Admin.RolesController do
   end
 
   def update(conn, %{"id" => id} = params) do
-    with :ok <- require_permission(conn, "roles.manage") do
+    with :ok <- require_permission(conn, "roles.manage"),
+         :ok <- require_holds_role(conn, id) do
       case RBAC.update_role(id, params) do
         {:ok, role} ->
           role = Hybridsocial.Repo.preload(role, :permissions)
@@ -71,7 +81,8 @@ defmodule HybridsocialWeb.Api.V1.Admin.RolesController do
   end
 
   def delete(conn, %{"id" => id}) do
-    with :ok <- require_permission(conn, "roles.manage") do
+    with :ok <- require_permission(conn, "roles.manage"),
+         :ok <- require_holds_role(conn, id) do
       case RBAC.delete_role(id) do
         {:ok, _} ->
           conn |> put_status(:ok) |> json(%{message: "role.deleted"})
@@ -102,7 +113,9 @@ defmodule HybridsocialWeb.Api.V1.Admin.RolesController do
   end
 
   def add_permission(conn, %{"id" => role_id, "permission_id" => permission_id}) do
-    with :ok <- require_permission(conn, "roles.manage") do
+    with :ok <- require_permission(conn, "roles.manage"),
+         :ok <- require_holds_role(conn, role_id),
+         :ok <- require_holds(conn, RBAC.permission_names([permission_id])) do
       case RBAC.add_permission_to_role(role_id, permission_id) do
         {:ok, _} ->
           conn |> put_status(:created) |> json(%{message: "permission.added"})
@@ -118,7 +131,8 @@ defmodule HybridsocialWeb.Api.V1.Admin.RolesController do
   end
 
   def remove_permission(conn, %{"id" => role_id, "pid" => permission_id}) do
-    with :ok <- require_permission(conn, "roles.manage") do
+    with :ok <- require_permission(conn, "roles.manage"),
+         :ok <- require_holds_role(conn, role_id) do
       case RBAC.remove_permission_from_role(role_id, permission_id) do
         {:ok, :removed} ->
           conn |> put_status(:ok) |> json(%{message: "permission.removed"})
@@ -148,7 +162,8 @@ defmodule HybridsocialWeb.Api.V1.Admin.RolesController do
   end
 
   def assign_role(conn, %{"user_id" => user_id, "role_id" => role_id} = params) do
-    with :ok <- require_permission(conn, "roles.manage") do
+    with :ok <- require_permission(conn, "roles.manage"),
+         :ok <- require_holds_role(conn, role_id) do
       granted_by = conn.assigns.current_identity.id
 
       # Look up role name from role_id
@@ -187,7 +202,8 @@ defmodule HybridsocialWeb.Api.V1.Admin.RolesController do
   end
 
   def revoke_role(conn, %{"user_id" => _user_id, "role_id" => identity_role_id}) do
-    with :ok <- require_permission(conn, "roles.manage") do
+    with :ok <- require_permission(conn, "roles.manage"),
+         :ok <- require_holds(conn, RBAC.assignment_permission_names(identity_role_id)) do
       case RBAC.revoke_role_by_id(identity_role_id) do
         {:ok, _} ->
           conn |> put_status(:ok) |> json(%{message: "role.revoked"})

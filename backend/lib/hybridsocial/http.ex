@@ -19,10 +19,17 @@ defmodule Hybridsocial.HTTP do
       themselves, as they did with HTTPoison.
     * response headers come back as a `[{name, value}]` list, not Req's map.
 
+  Pass `external: true` whenever someone outside the server had a say in the URL
+  (federation, link previews, bot webhooks, push endpoints). It refuses internal
+  addresses, checking every redirect too. Leave it off only for addresses the
+  operator configures, such as the search server.
+
   Returns `{:ok, %Hybridsocial.HTTP.Response{}}` or
   `{:error, %Hybridsocial.HTTP.Error{}}`, mirroring HTTPoison's structs
   (fields `status_code`/`body`/`headers` and `reason`).
   """
+
+  alias Hybridsocial.Security.UrlValidator
 
   defmodule Response do
     @moduledoc false
@@ -43,6 +50,71 @@ defmodule Hybridsocial.HTTP do
   def put(url, body \\ "", headers \\ [], opts \\ []), do: request(:put, url, body, headers, opts)
 
   def request(method, url, body \\ "", headers \\ [], opts \\ []) do
+    if Keyword.get(opts, :external, false),
+      do: request_external(method, url, body, headers, opts, Keyword.get(opts, :max_redirect, 4)),
+      else: send_request(method, url, body, headers, opts)
+  end
+
+  # Follows redirects itself so that every hop is checked. `headers` may be a
+  # function of the URL, for headers that must be signed again on each hop.
+  defp request_external(method, url, body, headers, opts, redirects_left) do
+    with {:ok, ip} <- UrlValidator.resolve(url) do
+      hop_headers = if is_function(headers, 1), do: headers.(url), else: headers
+      {pinned_url, pinned_headers} = pin_address(url, ip, hop_headers)
+      hop_opts = Keyword.put(opts, :follow_redirect, false)
+
+      with {:ok, response} <- send_request(method, pinned_url, body, pinned_headers, hop_opts) do
+        response = %{response | request_url: url}
+
+        case redirect_target(method, response, opts) do
+          nil ->
+            {:ok, response}
+
+          _ when redirects_left == 0 ->
+            {:error, %Error{reason: :too_many_redirects}}
+
+          target ->
+            request_external(method, target, body, headers, opts, redirects_left - 1)
+        end
+      end
+    else
+      {:error, reason} -> {:error, %Error{reason: reason}}
+    end
+  end
+
+  defp redirect_target(:get, %Response{status_code: status} = response, opts)
+       when status in [301, 302, 303, 307, 308] do
+    location = Enum.find_value(response.headers, fn {k, v} -> k == "location" && v end)
+
+    if location && Keyword.get(opts, :follow_redirect, false),
+      do: response.request_url |> URI.merge(location) |> URI.to_string()
+  end
+
+  defp redirect_target(_method, _response, _opts), do: nil
+
+  @doc """
+  Points an http request at the address that was just checked, since the name
+  could resolve to an internal one by now. Over https the certificate check
+  covers that: an internal service has no certificate for the remote name.
+  """
+  def pin_address(url, ip, headers) do
+    case URI.parse(url) do
+      %URI{scheme: "http", host: host, port: port} = uri ->
+        pinned = %{uri | host: ip |> :inet.ntoa() |> to_string(), authority: nil}
+
+        if Enum.any?(headers, fn {name, _} -> String.downcase(name) == "host" end) do
+          {URI.to_string(pinned), headers}
+        else
+          host_header = if port == 80, do: host, else: "#{host}:#{port}"
+          {URI.to_string(pinned), [{"Host", host_header} | headers]}
+        end
+
+      _ ->
+        {url, headers}
+    end
+  end
+
+  defp send_request(method, url, body, headers, opts) do
     req_opts =
       [
         method: method,

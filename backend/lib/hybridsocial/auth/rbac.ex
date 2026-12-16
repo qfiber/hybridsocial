@@ -80,6 +80,41 @@ defmodule Hybridsocial.Auth.RBAC do
     |> Repo.exists?()
   end
 
+  @doc """
+  `:ok` when the identity holds every listed permission, else `{:error, missing}`.
+
+  Staff may only hand out, take away or act on power they have themselves.
+  Otherwise an admin could make themselves owner, directly or by taking over the
+  owner's account.
+  """
+  def check_holds_all(identity_id, permission_names) do
+    case permission_names -- get_permissions(identity_id) do
+      [] -> :ok
+      [missing | _] -> {:error, missing}
+    end
+  end
+
+  @doc "Names of the permissions with these ids."
+  def permission_names(ids) do
+    Repo.all(from(p in Permission, where: p.id in ^ids, select: p.name))
+  end
+
+  @doc "Permission names carried by a role, given its id."
+  def role_permission_names(role_id), do: role_id |> get_role_permissions() |> Enum.map(& &1.name)
+
+  @doc "Permission names carried by a role assignment, given the assignment's id."
+  def assignment_permission_names(identity_role_id) do
+    from(ir in IdentityRole,
+      join: rp in RolePermission,
+      on: rp.role_id == ir.role_id,
+      join: p in Permission,
+      on: rp.permission_id == p.id,
+      where: ir.id == ^identity_role_id,
+      select: p.name
+    )
+    |> Repo.all()
+  end
+
   # ── Role Management ────────────────────────────────────────────────
 
   @doc "Assign a role to an identity by role name."

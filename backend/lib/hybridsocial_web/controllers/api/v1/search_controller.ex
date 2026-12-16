@@ -176,7 +176,11 @@ defmodule HybridsocialWeb.Api.V1.SearchController do
         {"User-Agent", Hybridsocial.Instance.user_agent()}
       ]
 
-      case Hybridsocial.HTTP.get(url, headers, recv_timeout: 10_000, timeout: 10_000) do
+      case Hybridsocial.HTTP.get(url, headers,
+             recv_timeout: 10_000,
+             timeout: 10_000,
+             external: true
+           ) do
         {:ok, %{status_code: 200, body: body}} ->
           case Jason.decode(body) do
             {:ok, %{"url" => actor_url}} when is_binary(actor_url) ->
@@ -243,7 +247,8 @@ defmodule HybridsocialWeb.Api.V1.SearchController do
     case Hybridsocial.HTTP.get(url, headers,
            recv_timeout: 10_000,
            timeout: 10_000,
-           follow_redirect: true
+           follow_redirect: true,
+           external: true
          ) do
       {:ok, %{status_code: 200, body: body}} ->
         with {:ok, json} <- Jason.decode(body),

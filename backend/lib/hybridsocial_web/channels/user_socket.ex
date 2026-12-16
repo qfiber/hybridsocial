@@ -5,9 +5,9 @@ defmodule HybridsocialWeb.UserSocket do
 
   @impl true
   def connect(%{"token" => token}, socket, _connect_info) do
-    case Hybridsocial.Auth.Token.verify_access_token(token) do
-      {:ok, claims} ->
-        {:ok, assign(socket, :identity_id, claims["sub"])}
+    case Hybridsocial.Auth.authenticate_access_token(token) do
+      {:ok, identity_id} ->
+        {:ok, assign(socket, :identity_id, identity_id)}
 
       _error ->
         :error

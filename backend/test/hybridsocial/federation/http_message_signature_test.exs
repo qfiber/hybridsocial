@@ -36,7 +36,7 @@ defmodule Hybridsocial.Federation.HTTPMessageSignatureTest do
       Application.delete_env(:hybridsocial, :http_signature_fetch_options)
     end)
 
-    actor = "https://mastodon.example/users/u#{System.unique_integer([:positive])}"
+    actor = "https://203.0.113.10/users/u#{System.unique_integer([:positive])}"
     key_id = actor <> "#main-key"
     {priv, pub_pem} = keypair()
 

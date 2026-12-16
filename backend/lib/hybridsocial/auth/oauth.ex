@@ -395,8 +395,13 @@ defmodule Hybridsocial.Auth.OAuth do
     |> where([t], is_nil(t.revoked_at))
     |> Repo.one()
     |> case do
-      nil -> {:error, :invalid_grant}
-      token -> {:ok, token}
+      nil ->
+        {:error, :invalid_grant}
+
+      token ->
+        if Hybridsocial.Accounts.active_identity?(token.identity_id),
+          do: {:ok, token},
+          else: {:error, :invalid_grant}
     end
   end
 
