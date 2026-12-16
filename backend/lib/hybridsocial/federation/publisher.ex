@@ -154,7 +154,8 @@ defmodule Hybridsocial.Federation.Publisher do
         {result, category} =
           case Hybridsocial.HTTP.post(inbox_url, body, headers,
                  recv_timeout: 15_000,
-                 timeout: 15_000
+                 timeout: 15_000,
+                 external: true
                ) do
             {:ok, %{status_code: status}} when status in 200..299 ->
               {{:ok, status}, :ok}
@@ -224,7 +225,8 @@ defmodule Hybridsocial.Federation.Publisher do
         {result, category} =
           case Hybridsocial.HTTP.post(inbox_url, body, headers,
                  recv_timeout: 15_000,
-                 timeout: 15_000
+                 timeout: 15_000,
+                 external: true
                ) do
             {:ok, %{status_code: status}} when status in 200..299 ->
               {{:ok, status}, :ok}

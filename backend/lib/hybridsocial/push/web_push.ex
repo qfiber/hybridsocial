@@ -22,7 +22,10 @@ defmodule Hybridsocial.Push.WebPush do
         |> Map.put("TTL", "86400")
         |> Map.to_list()
 
-      Hybridsocial.HTTP.post(subscription.endpoint, encrypted_body, headers, recv_timeout: 15_000)
+      Hybridsocial.HTTP.post(subscription.endpoint, encrypted_body, headers,
+        recv_timeout: 15_000,
+        external: true
+      )
     end
   end
 

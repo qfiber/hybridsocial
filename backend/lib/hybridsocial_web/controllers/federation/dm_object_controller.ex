@@ -67,8 +67,8 @@ defmodule HybridsocialWeb.Federation.DmObjectController do
         end
 
     if is_binary(token) and token != "" do
-      case Hybridsocial.Auth.Token.verify_access_token(token) do
-        {:ok, %{"sub" => identity_id}} -> identity_id
+      case Hybridsocial.Auth.authenticate_access_token(token) do
+        {:ok, identity_id} -> identity_id
         _ -> nil
       end
     end

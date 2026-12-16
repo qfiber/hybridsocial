@@ -34,6 +34,41 @@ defmodule HybridsocialWeb.Api.V1.BookmarkControllerTest do
     end
   end
 
+  describe "posts the viewer can't read" do
+    setup :setup_user
+
+    setup do
+      author = create_user("bmauthor")
+
+      {:ok, secret} =
+        Posts.create_post(author.id, %{"content" => "secret", "visibility" => "followers"})
+
+      {:ok, secret: secret}
+    end
+
+    test "can't be bookmarked or favourited", %{conn: conn, secret: secret} do
+      for action <- ["bookmark", "favourite"] do
+        assert conn |> post("/api/v1/statuses/#{secret.id}/#{action}") |> json_response(404)
+      end
+
+      assert {:error, :not_found} = Posts.react(secret.id, create_user("bmother").id, "like")
+    end
+
+    test "are left out of older bookmarks and favourites", ctx do
+      %{conn: conn, identity: identity, secret: secret} = ctx
+
+      Hybridsocial.Repo.insert!(%Hybridsocial.Social.Bookmark{
+        identity_id: identity.id,
+        post_id: secret.id
+      })
+
+      {:ok, _} = Posts.react(secret.id, identity.id, "like", remote: true)
+
+      assert json_response(get(conn, "/api/v1/bookmarks"), 200)["data"] == []
+      assert Posts.reacted_posts(identity.id) == []
+    end
+  end
+
   describe "DELETE /api/v1/statuses/:id/bookmark" do
     setup :setup_user
 

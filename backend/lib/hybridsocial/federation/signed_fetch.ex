@@ -51,9 +51,10 @@ defmodule Hybridsocial.Federation.SignedFetch do
       {"User-Agent", Hybridsocial.Instance.user_agent()}
     ]
 
-    headers = base_headers ++ signature_headers(url) ++ extra_headers
+    # A function, because the signature covers the host and path of each hop.
+    headers = fn hop_url -> base_headers ++ signature_headers(hop_url) ++ extra_headers end
 
-    Hybridsocial.HTTP.get(url, headers, httpoison_opts)
+    Hybridsocial.HTTP.get(url, headers, [external: true] ++ httpoison_opts)
   end
 
   defp signature_headers(url) do

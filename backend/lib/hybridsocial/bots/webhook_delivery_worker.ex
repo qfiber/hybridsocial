@@ -155,7 +155,8 @@ defmodule Hybridsocial.Bots.WebhookDeliveryWorker do
   defp post(url, body, headers) do
     case Hybridsocial.HTTP.post(url, body, headers,
            timeout: @http_timeout_ms,
-           recv_timeout: @http_timeout_ms
+           recv_timeout: @http_timeout_ms,
+           external: true
          ) do
       {:ok, %Hybridsocial.HTTP.Response{status_code: status}} -> {:ok, status}
       {:error, %Hybridsocial.HTTP.Error{reason: reason}} -> {:error, reason}

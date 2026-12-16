@@ -12,7 +12,10 @@ defmodule Hybridsocial.Admin.Backup do
   require Logger
 
   @backup_dir "priv/backups"
-  @iterations 100_000
+  # Files written since the key got its own random salt start with this.
+  @salted_header "HSB2"
+  @salt_length 16
+  @iterations 600_000
   @key_length 32
   @iv_length 12
   @tag_length 16
@@ -23,12 +26,9 @@ defmodule Hybridsocial.Admin.Backup do
   Creates a backup job record and spawns an async task to generate the backup.
   """
   def create_backup(admin_id, passphrase, type \\ "full") do
-    key_hash = hash_passphrase(passphrase)
-
     attrs = %{
       type: type,
       status: "pending",
-      encryption_key_hash: key_hash,
       initiated_by: admin_id
     }
 
@@ -103,7 +103,8 @@ defmodule Hybridsocial.Admin.Backup do
           compressed = :zlib.compress(dump_data)
 
           # Encrypt with AES-256-GCM
-          key = derive_key(passphrase)
+          salt = :crypto.strong_rand_bytes(@salt_length)
+          key = derive_key(passphrase, salt)
           iv = :crypto.strong_rand_bytes(@iv_length)
 
           {ciphertext, tag} =
@@ -117,8 +118,7 @@ defmodule Hybridsocial.Admin.Backup do
               true
             )
 
-          # Build encrypted payload: iv <> tag <> ciphertext
-          encrypted = iv <> tag <> ciphertext
+          encrypted = @salted_header <> salt <> iv <> tag <> ciphertext
 
           # Write to file
           ensure_backup_dir()
@@ -234,7 +234,7 @@ defmodule Hybridsocial.Admin.Backup do
   @doc """
   Reads the raw encrypted bytes of a completed backup. Returns
   `{:ok, binary, filename}` or `{:error, reason}`. The binary is
-  whatever was written to disk — iv + tag + ciphertext — and is
+  whatever was written to disk — header + salt + iv + tag + ciphertext — and is
   only useful once the admin decrypts it with the matching
   passphrase on their own machine.
   """
@@ -275,19 +275,14 @@ defmodule Hybridsocial.Admin.Backup do
       %BackupJob{file_path: nil} ->
         {:error, :no_file}
 
-      %BackupJob{file_path: file_path, encryption_key_hash: stored_hash} = job ->
-        with :ok <- verify_passphrase(stored_hash, passphrase),
-             {:ok, encrypted} <- wrap_read(File.read(file_path)),
+      %BackupJob{file_path: file_path} = job ->
+        with {:ok, encrypted} <- wrap_read(File.read(file_path)),
              {:ok, dump} <- decrypt_backup(encrypted, passphrase),
              :ok <- run_pg_restore(dump) do
           Logger.warning("Database restored from backup #{job.id}")
           {:ok, :restored}
         end
     end
-  end
-
-  defp verify_passphrase(stored_hash, passphrase) do
-    if hash_passphrase(passphrase) == stored_hash, do: :ok, else: {:error, :invalid_passphrase}
   end
 
   defp wrap_read({:ok, bin}), do: {:ok, bin}
@@ -340,35 +335,35 @@ defmodule Hybridsocial.Admin.Backup do
     end
   end
 
-  # --- Key derivation and hashing ---
+  # --- Key derivation ---
 
-  @doc """
-  Derives an AES-256 key from a passphrase using iterative SHA-256 hashing.
-  PBKDF2-like key derivation using :crypto.hash iteratively.
-  """
-  def derive_key(passphrase) do
+  @doc "Derives an AES-256 key from a passphrase and the file's own salt."
+  def derive_key(passphrase, salt),
+    do: :crypto.pbkdf2_hmac(:sha256, passphrase, salt, @iterations, @key_length)
+
+  # Only for restoring files written before each had its own salt.
+  defp legacy_key(passphrase) do
     salt = "hybridsocial_backup_salt"
     initial = :crypto.hash(:sha256, passphrase <> salt)
 
-    Enum.reduce(1..@iterations, initial, fn _i, acc ->
+    Enum.reduce(1..100_000, initial, fn _i, acc ->
       :crypto.hash(:sha256, acc <> passphrase)
     end)
     |> binary_part(0, @key_length)
   end
 
-  @doc """
-  Hashes a passphrase for storage/verification purposes (SHA256).
-  """
-  def hash_passphrase(passphrase) do
-    :crypto.hash(:sha256, passphrase)
-    |> Base.encode16(case: :lower)
-  end
-
   # --- Private helpers ---
 
-  defp decrypt_backup(encrypted, passphrase) do
-    key = derive_key(passphrase)
+  @doc "Decrypts the bytes of a backup file into the database dump."
+  def decrypt_backup(
+        <<@salted_header, salt::binary-size(@salt_length), encrypted::binary>>,
+        passphrase
+      ),
+      do: decrypt(encrypted, derive_key(passphrase, salt))
 
+  def decrypt_backup(encrypted, passphrase), do: decrypt(encrypted, legacy_key(passphrase))
+
+  defp decrypt(encrypted, key) do
     # Extract iv, tag, and ciphertext
     <<iv::binary-size(@iv_length), tag::binary-size(@tag_length), ciphertext::binary>> = encrypted
 
@@ -398,7 +393,7 @@ defmodule Hybridsocial.Admin.Backup do
   end
 
   defp backup_dir do
-    Application.app_dir(:hybridsocial, @backup_dir)
+    System.get_env("BACKUPS_DIR") || Application.app_dir(:hybridsocial, @backup_dir)
   rescue
     _ -> Path.join(File.cwd!(), @backup_dir)
   end

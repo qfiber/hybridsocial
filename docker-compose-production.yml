@@ -153,6 +153,7 @@ services:
       OPENSEARCH_URL: "http://opensearch:9200"
       POOL_SIZE: ${POOL_SIZE:-10}
       UPLOADS_DIR: /app/uploads
+      BACKUPS_DIR: /app/backups
       # Email — Resend API (preferred) is checked first, then SMTP.
       # No value on purpose: passed through from .env only when defined there.
       RESEND_API_KEY:
@@ -181,6 +182,7 @@ services:
       # Defaults route to the in-network clamav:3310 service.
     volumes:
       - uploads:/app/uploads
+      - backups:/app/backups
     networks:
       - internal
     # Bind to loopback only. Caddy reaches the API over the internal
@@ -341,6 +343,7 @@ volumes:
   natsdata:
   searchdata:
   uploads:
+  backups:
   caddy_data:
   caddy_config:
   caddy_logs:

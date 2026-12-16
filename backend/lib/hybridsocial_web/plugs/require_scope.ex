@@ -19,6 +19,7 @@ defmodule HybridsocialWeb.Plugs.RequireScope do
   """
   import Plug.Conn
   import Phoenix.Controller, only: [json: 2]
+  import HybridsocialWeb.Helpers.RoutePath
 
   # Granular Mastodon scopes (`read:accounts`) satisfy their parent (`read`).
   # A token holding only a narrow scope is treated as holding the family,
@@ -44,26 +45,64 @@ defmodule HybridsocialWeb.Plugs.RequireScope do
     Map.get(session, atom_key) || Map.get(session, string_key)
   end
 
+  # What no scope can delegate: taking over the account, closing it, or making
+  # more tokens. People do these on the website, signed in themselves.
+  @account_control ~w(
+    /api/v1/apps/with_token
+    /api/v1/auth/2fa
+    /api/v1/auth/webauthn
+    /api/v1/auth/sessions
+    /api/v1/accounts/delete
+    /api/v1/accounts/migrate
+    /api/v1/accounts/also_known_as
+    /api/v1/accounts/change_email
+    /api/v1/accounts/recovery_code
+    /api/v1/export
+    /oauth/authorize
+  )
+
+  defp account_control?(conn) do
+    path = routed_path(conn)
+
+    Enum.any?(@account_control, &(path == &1 or String.starts_with?(path, &1 <> "/"))) or
+      (conn.method == "DELETE" and String.starts_with?(path, "/api/v1/apps/"))
+  end
+
   defp enforce(conn, scopes) do
     required = required_scopes(conn)
 
-    if Enum.any?(required, &holds_scope?(scopes, &1)) do
-      conn
-    else
-      conn
-      |> put_status(:forbidden)
-      |> json(%{
-        error: "oauth.insufficient_scope",
-        message: "This access token lacks the required scope: #{Enum.join(required, " or ")}."
-      })
-      |> halt()
+    cond do
+      account_control?(conn) ->
+        conn
+        |> put_status(:forbidden)
+        |> json(%{
+          error: "oauth.not_for_apps",
+          message: "Apps can't do this. Sign in on the website."
+        })
+        |> halt()
+
+      Enum.any?(required, &holds_scope?(scopes, &1)) ->
+        conn
+
+      true ->
+        deny_scope(conn, required)
     end
+  end
+
+  defp deny_scope(conn, required) do
+    conn
+    |> put_status(:forbidden)
+    |> json(%{
+      error: "oauth.insufficient_scope",
+      message: "This access token lacks the required scope: #{Enum.join(required, " or ")}."
+    })
+    |> halt()
   end
 
   # Any one of the returned scopes is enough. `write` covers the social
   # actions and push registration because that's how clients ask for them.
   defp required_scopes(conn) do
-    admin? = String.starts_with?(conn.request_path, "/api/v1/admin")
+    admin? = String.starts_with?(routed_path(conn), "/api/v1/admin")
     read? = conn.method in @read_methods
 
     cond do
@@ -76,11 +115,13 @@ defmodule HybridsocialWeb.Plugs.RequireScope do
     end
   end
 
-  defp push_path?(conn), do: String.starts_with?(conn.request_path, "/api/v1/push")
+  defp push_path?(conn), do: String.starts_with?(routed_path(conn), "/api/v1/push")
 
   defp follow_path?(conn) do
-    String.starts_with?(conn.request_path, "/api/v1/accounts/") and
-      String.ends_with?(conn.request_path, ["/follow", "/unfollow"])
+    path = routed_path(conn)
+
+    String.starts_with?(path, "/api/v1/accounts/") and
+      String.ends_with?(path, ["/follow", "/unfollow"])
   end
 
   defp holds_scope?(scopes, required) do

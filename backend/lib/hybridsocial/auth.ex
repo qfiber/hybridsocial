@@ -7,6 +7,7 @@ defmodule Hybridsocial.Auth do
   alias Hybridsocial.Accounts.User
   alias Hybridsocial.Auth.Token
   alias Hybridsocial.Auth.OAuthToken
+  alias Hybridsocial.Cache
   alias Hybridsocial.Cache.TokenCache
 
   import Ecto.Query
@@ -40,6 +41,20 @@ defmodule Hybridsocial.Auth do
     |> Repo.one()
   end
 
+  @doc """
+  The account behind an access token, for the few places that don't go through
+  `Plugs.Auth`: the session must be live and the account not suspended.
+  """
+  def authenticate_access_token(token) do
+    with {:ok, %{"sub" => identity_id}} <- Token.verify_access_token(token),
+         true <- access_token_active?(Token.hash_token(token)),
+         true <- Accounts.active_identity?(identity_id) do
+      {:ok, identity_id}
+    else
+      _ -> {:error, :unauthorized}
+    end
+  end
+
   def login(email, password) do
     with {:ok, user} <- Accounts.authenticate_user(email, password) do
       if user.otp_enabled do
@@ -47,13 +62,6 @@ defmodule Hybridsocial.Auth do
       else
         issue_tokens(user)
       end
-    end
-  end
-
-  def login_with_otp(identity_id, code) do
-    with {:ok, user} <- Accounts.verify_2fa(identity_id, code) do
-      user = Repo.preload(user, :identity)
-      issue_tokens(user)
     end
   end
 
@@ -94,9 +102,25 @@ defmodule Hybridsocial.Auth do
     end
   end
 
+  @otp_attempts 10
+  @otp_attempt_window 900
+
+  @doc """
+  Second login step. The caller must have checked the password already. Attempts
+  are capped per account, since the request rate limit is per IP address.
+  """
   def login_with_otp_session(identity_id, code, session_info) do
-    case Accounts.verify_2fa(identity_id, code) do
+    attempts_key = "otp_login_attempts:#{identity_id}"
+
+    result =
+      case Cache.increment(attempts_key, @otp_attempt_window) do
+        {:ok, count} when count > @otp_attempts -> {:error, :too_many_attempts}
+        _ -> Accounts.verify_2fa(identity_id, code)
+      end
+
+    case result do
       {:ok, user} ->
+        Cache.delete(attempts_key)
         user = Repo.preload(user, :identity)
         issue_tokens(user, session_info)
 
@@ -171,15 +195,21 @@ defmodule Hybridsocial.Auth do
   end
 
   # Acceptable for refresh: not revoked, and either never rotated or
-  # rotated within the grace window.
+  # rotated within the grace window. Only for our own sessions: a refresh here
+  # issues an unscoped session, so an app's token goes through `Auth.OAuth`.
   defp get_refreshable_token(refresh_hash) do
     cutoff = DateTime.add(DateTime.utc_now(), -@rotation_grace_seconds, :second)
 
     OAuthToken
     |> where([t], t.refresh_token_hash == ^refresh_hash)
+    |> where([t], is_nil(t.application_id))
     |> where([t], is_nil(t.revoked_at))
     |> where([t], is_nil(t.rotated_at) or t.rotated_at >= ^cutoff)
     |> Repo.one()
+    |> case do
+      %OAuthToken{} = token -> if Accounts.active_identity?(token.identity_id), do: token
+      nil -> nil
+    end
   end
 
   defp mark_rotated(oauth_token) do
@@ -194,6 +224,14 @@ defmodule Hybridsocial.Auth do
     token_hash = Token.hash_token(access_token)
 
     case get_token_by_hash(token_hash) do
+      nil -> {:ok, :logged_out}
+      oauth_token -> revoke_token(oauth_token)
+    end
+  end
+
+  @doc "Ends the session a refresh token belongs to."
+  def logout_refresh(refresh_token) do
+    case Repo.get_by(OAuthToken, refresh_token_hash: Token.hash_token(refresh_token)) do
       nil -> {:ok, :logged_out}
       oauth_token -> revoke_token(oauth_token)
     end

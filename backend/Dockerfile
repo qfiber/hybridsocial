@@ -51,12 +51,14 @@ WORKDIR /app
 # vips-tools provides `vipsthumbnail`, used by Media.ImageOptimizer
 # to resize + recompress + strip-metadata for image uploads. Soft
 # dependency: if absent, uploads still succeed but skip optimization.
+# exiftool removes location and device data from uploads (Media.Filters.ExifStrip).
 RUN apk add --no-cache \
       libstdc++ \
       ncurses-libs \
       ca-certificates \
       postgresql-client \
       ffmpeg \
+      exiftool \
       vips-tools
 
 # Create a non-root user
@@ -67,7 +69,7 @@ RUN addgroup --system app && \
 COPY --from=builder --chown=app:app /app/_build/prod/rel/hybridsocial ./
 
 # Ensure uploads directory exists and is writable
-RUN mkdir -p /app/uploads && chown app:app /app/uploads
+RUN mkdir -p /app/uploads /app/backups && chown app:app /app/uploads /app/backups
 
 USER app
 

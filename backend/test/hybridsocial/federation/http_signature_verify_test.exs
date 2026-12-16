@@ -37,7 +37,7 @@ defmodule Hybridsocial.Federation.HTTPSignatureVerifyTest do
       Application.delete_env(:hybridsocial, :http_signature_fetch_options)
     end)
 
-    actor = "https://secure.example/users/u#{System.unique_integer([:positive])}"
+    actor = "https://203.0.113.10/users/u#{System.unique_integer([:positive])}"
     {private_pem, public_pem} = keypair()
 
     %{
@@ -59,7 +59,9 @@ defmodule Hybridsocial.Federation.HTTPSignatureVerifyTest do
       if Plug.Conn.get_req_header(conn, "signature") == [] do
         Plug.Conn.send_resp(conn, 401, "")
       else
-        Req.Test.json(conn, %{
+        conn
+        |> Plug.Conn.put_resp_content_type("application/activity+json")
+        |> Req.Test.json(%{
           "id" => actor,
           "publicKey" => %{"id" => key_id, "owner" => actor, "publicKeyPem" => pem}
         })

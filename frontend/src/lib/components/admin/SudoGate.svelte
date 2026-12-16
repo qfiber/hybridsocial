@@ -2,6 +2,7 @@
   import { api, ApiError } from '$lib/api/client.js';
   import { currentUser } from '$lib/stores/auth.js';
   import { tError } from '$lib/utils/i18n.js';
+  import { decodeBase64Url, encodeBase64Url } from '$lib/utils/base64url.js';
 
   interface Props {
     onUnlocked: (expiresAt: string) => void;
@@ -30,19 +31,6 @@
     else if (!hasKey && hasOtp) useKey = false;
     else if (hasKey && hasOtp) useKey = true;
   });
-
-  function decodeBase64Url(s: string): Uint8Array {
-    const pad = '='.repeat((4 - (s.length % 4)) % 4);
-    const b64 = (s + pad).replace(/-/g, '+').replace(/_/g, '/');
-    return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-  }
-
-  function encodeBase64Url(bytes: ArrayBuffer): string {
-    return btoa(String.fromCharCode(...new Uint8Array(bytes)))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=/g, '');
-  }
 
   async function handleTotpSubmit(e: SubmitEvent) {
     e.preventDefault();

@@ -185,12 +185,7 @@ defmodule HybridsocialWeb.Api.V1.Admin.SudoController do
     )
   end
 
-  defp client_ip(conn) do
-    case Plug.Conn.get_req_header(conn, "x-forwarded-for") do
-      [ip | _] -> ip |> String.split(",") |> hd() |> String.trim()
-      [] -> conn.remote_ip |> :inet.ntoa() |> to_string()
-    end
-  end
+  defp client_ip(conn), do: conn.remote_ip |> :inet.ntoa() |> to_string()
 
   defp bad_request(conn, error) do
     conn |> put_status(:bad_request) |> json(%{error: error})

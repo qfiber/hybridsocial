@@ -171,8 +171,6 @@
 
       // 4. Send to server. The fallback name is stored, so it stays untranslated.
       await api.post('/api/v1/auth/webauthn/register/verify', {
-        credential_id: btoa(String.fromCharCode(...new Uint8Array(credential.rawId))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''),
-        public_key: btoa(String.fromCharCode(...new Uint8Array(response.getPublicKey?.() || new ArrayBuffer(0)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''),
         name: keyName || 'Security Key',
         response: {
           attestationObject: btoa(String.fromCharCode(...new Uint8Array(response.attestationObject))),

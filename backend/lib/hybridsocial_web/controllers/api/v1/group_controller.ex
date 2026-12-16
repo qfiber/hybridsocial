@@ -27,7 +27,7 @@ defmodule HybridsocialWeb.Api.V1.GroupController do
     groups =
       cond do
         params["q"] ->
-          Groups.search_groups(params["q"])
+          Groups.search_groups(params["q"], viewer_id(conn))
 
         # `filter=member` → only the groups the viewer has actually joined
         # (share-to-group picker / "My groups" tab). Requires auth; anonymous
@@ -48,7 +48,7 @@ defmodule HybridsocialWeb.Api.V1.GroupController do
 
         true ->
           opts =
-            []
+            [viewer_id: viewer_id(conn)]
             |> maybe_add_opt(:visibility, params["visibility"])
             |> maybe_add_limit(params["limit"])
 
@@ -259,11 +259,34 @@ defmodule HybridsocialWeb.Api.V1.GroupController do
 
   # GET /api/v1/groups/:id/members
   def members(conn, %{"id" => id}) do
-    members = Groups.get_members(id)
+    viewer_id = viewer_id(conn)
+    group = Groups.get_group(id)
 
-    conn
-    |> put_status(:ok)
-    |> json(Enum.map(members, &serialize_member/1))
+    cond do
+      is_nil(group) ->
+        conn |> put_status(:not_found) |> json(%{error: "group.not_found"})
+
+      not Groups.can_see_members?(group, viewer_id) ->
+        conn |> put_status(:forbidden) |> json(%{error: "group.forbidden"})
+
+      true ->
+        members = id |> Groups.get_members() |> Enum.map(&serialize_member/1)
+
+        # Sanctions are between the member and the people running the group.
+        moderator? = viewer_id != nil and Groups.can_moderate?(id, viewer_id)
+
+        members =
+          if moderator?,
+            do: members,
+            else:
+              Enum.map(members, fn m ->
+                if m.identity_id == viewer_id,
+                  do: m,
+                  else: %{m | restrictions: [], restricted_until: nil, restriction_reason: nil}
+              end)
+
+        conn |> put_status(:ok) |> json(members)
+    end
   end
 
   # POST /api/v1/groups/:id/invite

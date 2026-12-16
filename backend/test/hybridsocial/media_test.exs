@@ -3,7 +3,7 @@ defmodule Hybridsocial.MediaTest do
 
   alias Hybridsocial.Media
 
-  @jpeg_bytes <<0xFF, 0xD8, 0xFF, 0xE0, 0::size(160)>>
+  @jpeg_bytes File.read!("test/support/fixtures/red.jpg")
 
   setup do
     # Create an identity for testing

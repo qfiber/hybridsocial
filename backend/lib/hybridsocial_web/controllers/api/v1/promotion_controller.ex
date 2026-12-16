@@ -41,18 +41,13 @@ defmodule HybridsocialWeb.Api.V1.PromotionController do
 
     case Promotions.create_promotion(identity_id) do
       {:ok, promotion} ->
-        # In production, this is where you'd create a payment intent
-        # with Stripe/PayPal and return the client secret.
-        # For now, we auto-activate to simulate payment.
-        {:ok, activated} = Promotions.activate_promotion(promotion.id)
-
+        # Stays pending: it only goes live once a payment confirms it, through
+        # Promotions.activate_promotion/1. Admins can grant one for free.
         conn
         |> put_status(:created)
         |> json(%{
-          data: serialize(activated),
-          # Payment integration placeholder:
-          # payment_client_secret: "pi_xxx_secret_xxx"
-          message: "Promotion activated successfully"
+          data: serialize(promotion),
+          message: "Promotion is waiting for payment"
         })
 
       {:error, :promotions_disabled} ->

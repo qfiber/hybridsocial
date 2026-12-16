@@ -20,8 +20,15 @@ defmodule HybridsocialWeb.Plugs.DigestPlug do
 
   def call(%{method: "POST"} = conn, _opts) do
     case {get_req_header(conn, "digest"), get_req_header(conn, "content-digest")} do
-      {[digest_header], _} ->
+      {[digest_header], []} ->
         verify_digest(conn, digest_header)
+
+      # Both: the signature may cover either one, so both have to be right.
+      {[digest_header], content_digest} ->
+        case verify_digest(conn, digest_header) do
+          %{halted: true} = conn -> conn
+          conn -> verify_content_digest(conn, Enum.join(content_digest, ", "))
+        end
 
       # RFC 9421 senders use RFC 9530 Content-Digest instead. The signature
       # must cover it (HTTPMessageSignature requires that on POST).

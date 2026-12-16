@@ -8,6 +8,7 @@
   import { syncPushSubscription } from '$lib/utils/push.js';
   import { tError } from '$lib/utils/i18n.js';
   import { powFields } from '$lib/utils/pow.js';
+  import { encodeBase64Url } from '$lib/utils/base64url.js';
   import { instanceName } from '$lib/stores/instance.js';
   import BrandMark from '$lib/components/ui/BrandMark.svelte';
   import Captcha from '$lib/components/auth/Captcha.svelte';
@@ -31,7 +32,7 @@
   let passkeyStep = $state<'email' | 'key'>('email');
   let passkeyError = $state('');
   let otpRequired = $state(false);
-  let otpIdentityId = $state('');
+  let otpToken = $state('');
   let otpCountdown = $state(60);
   let otpExpired = $state(false);
 
@@ -122,7 +123,7 @@
           expires_in?: number;
           identity_id?: string;
         }>('/api/v1/auth/2fa/login', {
-          identity_id: otpIdentityId,
+          otp_token: otpToken,
           code: otpCode
         });
 
@@ -146,13 +147,13 @@
           access_token?: string;
           refresh_token?: string;
           otp_required?: boolean;
-          identity_id?: string;
+          otp_token?: string;
           expires_in?: number;
         }>('/api/v1/auth/login', body);
 
         if (result.otp_required) {
           otpRequired = true;
-          otpIdentityId = result.identity_id || '';
+          otpToken = result.otp_token || '';
           startCountdown();
           loading = false;
           return;
@@ -259,8 +260,10 @@
       // 3. Verify with server and get tokens
       const result = await api.post<any>('/api/v1/auth/webauthn/login/verify', {
         email: passkeyEmail.trim(),
-        credential_id: btoa(String.fromCharCode(...new Uint8Array(assertion.rawId))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''),
-        sign_count: new DataView(response.authenticatorData.slice(33, 37)).getUint32(0),
+        credential_id: encodeBase64Url(assertion.rawId),
+        client_data_json: encodeBase64Url(response.clientDataJSON),
+        authenticator_data: encodeBase64Url(response.authenticatorData),
+        signature: encodeBase64Url(response.signature),
       });
 
       if (result.access_token) {
@@ -285,7 +288,7 @@
   function resetOtp() {
     otpRequired = false;
     otpCode = '';
-    otpIdentityId = '';
+    otpToken = '';
     otpExpired = false;
     error = '';
     if (countdownInterval) clearInterval(countdownInterval);

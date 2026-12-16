@@ -176,6 +176,12 @@ defmodule HybridsocialWeb.Federation.InboxController do
     actor_origin = actor && origin(actor)
 
     cond do
+      # Only these can be rebuilt from the object alone. Its existence proves
+      # nothing about a Delete, a Like or a pin someone claims the author sent.
+      activity["type"] not in ["Create", "Update"] ->
+        log_forward_reject("type can't be verified from its object", activity)
+        {:error, :signature_invalid}
+
       is_nil(actor_origin) or is_nil(object_id) ->
         log_forward_reject("no dereferenceable object", activity)
         {:error, :signature_invalid}
@@ -188,12 +194,12 @@ defmodule HybridsocialWeb.Federation.InboxController do
       true ->
         case ObjectResolver.resolve(object_id) do
           {:ok, obj} when is_map(obj) ->
-            author = obj["attributedTo"] || obj["actor"]
-
-            if origin(actor_id(author)) == actor_origin do
+            if actor in author_ids(obj) do
               Logger.info("Inbox: accepted forwarded activity via origin fetch of #{object_id}")
               # Trust ONLY the freshly-fetched object, not the forwarder's.
-              Inbox.process(Map.put(activity, "object", obj))
+              activity
+              |> Map.merge(%{"object" => obj, "to" => obj["to"], "cc" => obj["cc"]})
+              |> Inbox.process()
             else
               log_forward_reject("fetched object attributedTo mismatch (#{object_id})", activity)
               {:error, :signature_invalid}
@@ -206,10 +212,12 @@ defmodule HybridsocialWeb.Federation.InboxController do
     end
   end
 
-  # attributedTo/actor may be a bare id or an embedded map.
-  defp actor_id(id) when is_binary(id), do: id
-  defp actor_id(%{"id" => id}) when is_binary(id), do: id
-  defp actor_id(_), do: nil
+  # attributedTo/actor may be a bare id, an embedded map, or a list of either.
+  defp author_ids(obj) do
+    for author <- List.wrap(obj["attributedTo"] || obj["actor"]) do
+      if is_map(author), do: author["id"], else: author
+    end
+  end
 
   # `ld_signed` and `public` measure whether verifying Linked Data
   # signatures (RsaSignature2017, which Mastodon attaches to forwarded

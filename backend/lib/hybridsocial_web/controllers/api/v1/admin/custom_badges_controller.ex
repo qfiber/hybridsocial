@@ -8,6 +8,8 @@ defmodule HybridsocialWeb.Api.V1.Admin.CustomBadgesController do
   """
   use HybridsocialWeb, :controller
 
+  plug HybridsocialWeb.Plugs.RequirePermission, [permission: "users.edit"] when action != :index
+
   alias Hybridsocial.Content.Badges
 
   @badge_fields ~w(slug name description image_url sort_order enabled)

@@ -1311,8 +1311,11 @@ defmodule Hybridsocial.Messaging do
 
   @doc "Decline (delete) a pending conversation."
   def decline_conversation(conversation_id, identity_id) do
-    with {:ok, conv} <- get_conversation(conversation_id, identity_id) do
-      Repo.delete(conv)
+    case get_conversation(conversation_id, identity_id) do
+      # One person saying no must not delete everyone else's conversation.
+      {:ok, %Conversation{type: "group_dm"}} -> leave_conversation(conversation_id, identity_id)
+      {:ok, conv} -> Repo.delete(conv)
+      error -> error
     end
   end
 
@@ -1328,9 +1331,23 @@ defmodule Hybridsocial.Messaging do
   doesn't include `custom_emoji` (free / verified_starter).
   """
   def react_to_message(message_id, identity_id, emoji) do
-    with :ok <- check_reaction_tier(emoji, identity_id) do
+    with :ok <- check_can_read_message(message_id, identity_id),
+         :ok <- check_reaction_tier(emoji, identity_id) do
       do_react_single(message_id, identity_id, emoji)
     end
+  end
+
+  @doc "Whether the identity is in the conversation the message belongs to."
+  def check_can_read_message(message_id, identity_id) do
+    in_conversation? =
+      Repo.exists?(
+        from m in Message,
+          join: p in Participant,
+          on: p.conversation_id == m.conversation_id,
+          where: m.id == ^message_id and p.identity_id == ^identity_id and is_nil(p.left_at)
+      )
+
+    if in_conversation?, do: :ok, else: {:error, :not_found}
   end
 
   # One reaction per user per message. Clicking the same emoji again

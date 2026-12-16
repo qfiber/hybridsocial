@@ -246,7 +246,8 @@ defmodule Hybridsocial.Federation.NodeInfo do
     options = [
       recv_timeout: @fetch_timeout_ms,
       timeout: @fetch_timeout_ms,
-      follow_redirect: true
+      follow_redirect: true,
+      external: true
     ]
 
     case Hybridsocial.HTTP.get(url, headers, options) do

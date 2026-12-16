@@ -378,6 +378,8 @@ defmodule Hybridsocial.Feeds do
           |> where([p], is_nil(p.deleted_at))
           |> exclude_unpublished()
           |> apply_cursor_filters(opts)
+          # Anyone can be put on a list, so being on it grants nothing.
+          |> Visibility.apply_post_visibility(viewer_id)
           |> Visibility.apply_suspension_filter()
           |> Visibility.apply_block_filter(viewer_id)
           |> Visibility.apply_mute_filter(viewer_id)

@@ -15,7 +15,7 @@ defmodule Hybridsocial.Content.LinkPreviews do
   # A link that failed to preview (bot wall, timeout, no tags) is retried
   # after this long instead of on every view.
   @failure_ttl 6 * 3600
-  @max_response_size 1_048_576
+  @max_response_size 5 * 1_048_576
 
   # Crawler UAs we identify as for hosts that gate OG metadata behind a JS
   # login wall for generic bots but serve real tags to their own crawler.
@@ -162,7 +162,8 @@ defmodule Hybridsocial.Content.LinkPreviews do
         timeout: @fetch_timeout,
         max_body_length: @max_response_size,
         follow_redirect: true,
-        max_redirect: 3
+        max_redirect: 3,
+        external: true
       ]
 
       case Hybridsocial.HTTP.get(url, headers, options) do

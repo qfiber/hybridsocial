@@ -25,6 +25,8 @@
 
   let showDeleteModal = $state(false);
   let deleteConfirmText = $state('');
+  let deletePassword = $state('');
+  let deleteError = $state('');
   let deleting = $state(false);
   let error: string | null = $state(null);
 
@@ -144,18 +146,21 @@
     }
   }
 
-  let canDelete = $derived(deleteConfirmText === 'DELETE');
+  let canDelete = $derived(deleteConfirmText === 'DELETE' && deletePassword !== '');
 
   async function handleDeleteAccount() {
     if (!canDelete) return;
     deleting = true;
-    error = null;
+    deleteError = '';
     try {
-      await api.delete('/api/v1/accounts/delete');
+      await api.delete('/api/v1/accounts/delete', { password: deletePassword });
       clearAuth();
       window.location.href = '/';
     } catch (e) {
-      error = e instanceof Error ? e.message : $t('settings.delete_failed');
+      deleteError =
+        e instanceof ApiError && e.body.error === 'auth.invalid_password'
+          ? $t('error.auth.invalid_password')
+          : $t('settings.delete_failed');
       deleting = false;
     }
   }
@@ -294,8 +299,15 @@
       <input id="delete-confirm" type="text" class="input" dir="ltr" bind:value={deleteConfirmText} placeholder="DELETE" autocomplete="off" />
     </div>
 
+    <div class="form-group">
+      <label class="form-label" for="delete-password">{$t('settings.delete_password')}</label>
+      <input id="delete-password" type="password" class="input" dir="ltr" bind:value={deletePassword} autocomplete="current-password" />
+    </div>
+
+    {#if deleteError}<p class="form-error" role="alert">{deleteError}</p>{/if}
+
     <div class="delete-modal-actions">
-      <button class="btn btn-ghost" type="button" onclick={() => { showDeleteModal = false; deleteConfirmText = ''; }}>{$t('common.cancel')}</button>
+      <button class="btn btn-ghost" type="button" onclick={() => { showDeleteModal = false; deleteConfirmText = ''; deletePassword = ''; deleteError = ''; }}>{$t('common.cancel')}</button>
       <button class="btn btn-danger" type="button" onclick={handleDeleteAccount} disabled={!canDelete || deleting}>
         {#if deleting}<Spinner size={16} color="#fff" />{/if}
         {$t('settings.delete_confirm_button')}

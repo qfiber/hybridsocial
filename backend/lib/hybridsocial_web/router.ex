@@ -110,9 +110,15 @@ defmodule HybridsocialWeb.Router do
 
   # Authenticated auth endpoints
   scope "/api/v1/auth", HybridsocialWeb.Api.V1 do
+    pipe_through [:api, :optional_auth]
+
+    # Signing out has to work after the access token has expired.
+    post "/logout", AuthController, :logout
+  end
+
+  scope "/api/v1/auth", HybridsocialWeb.Api.V1 do
     pipe_through [:api, :authenticated]
 
-    post "/logout", AuthController, :logout
     get "/me", AuthController, :me
 
     # Active sessions
@@ -246,14 +252,8 @@ defmodule HybridsocialWeb.Router do
     pipe_through [:api, :authenticated]
 
     post "/", MediaController, :create
-    put "/:id", MediaController, :update
-  end
-
-  # Media show (public)
-  scope "/api/v1/media", HybridsocialWeb.Api.V1 do
-    pipe_through :api
-
     get "/:id", MediaController, :show
+    put "/:id", MediaController, :update
   end
 
   # Bot-gated developer tools (authenticated)

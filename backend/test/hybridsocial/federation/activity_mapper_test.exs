@@ -379,6 +379,21 @@ defmodule Hybridsocial.Federation.ActivityMapperTest do
   end
 
   describe "to_post/1 inline image handling" do
+    test "content_html carries nothing that can run or restyle the page" do
+      html =
+        ActivityMapper.remote_html("""
+        <p>Hi <a href="https://x.example/@bob" class="u-url mention fixed inset-0">@bob</a></p>\
+        <script>alert(1)</script><svg onload=alert(1)><a href="javascript:alert(1)" onclick="x()">a</a>\
+        <div style="position:fixed">b</div><iframe src="https://x.example"></iframe>\
+        <img class="emoji" src="https://x.example/e.png" alt=":e:" onerror="x()">\
+        """)
+
+      assert html =~ ~s(<a href="https://x.example/@bob" class="u-url mention">@bob</a>)
+      assert html =~ ~s(<img class="emoji" src="https://x.example/e.png" alt=":e:" />)
+      refute html =~ ~r/<script|<svg|<iframe|javascript:|\son\w+=|style=|fixed/
+      assert ActivityMapper.remote_html(%{"not" => "text"}) == nil
+    end
+
     test "strips inline images from content_html while keeping plaintext" do
       ap_object = %{
         "id" => "https://remote.example/objects/note-img",

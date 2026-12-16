@@ -1,4 +1,5 @@
 <script lang="ts">
+  import QRCode from 'qrcode';
   import { instanceName } from '$lib/stores/instance.js';
   import { onMount } from 'svelte';
   import { page } from '$app/state';
@@ -41,10 +42,6 @@
     }
   }
 
-  // Generate QR code URL (using a public QR API)
-  function qrUrl(text: string): string {
-    return `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(text)}`;
-  }
 </script>
 
 <svelte:head>
@@ -91,7 +88,9 @@
         <div class="address-display">
           <!-- QR Code -->
           <div class="qr-section">
-            <img src={qrUrl(selectedAddress.address)} alt="QR Code for {selectedAddress.coin_name}" class="qr-image" />
+            {#await QRCode.toDataURL(selectedAddress.address, { width: 200, margin: 2 }) then src}
+              <img {src} alt="QR Code for {selectedAddress.coin_name}" class="qr-image" />
+            {/await}
           </div>
 
           <!-- Address -->

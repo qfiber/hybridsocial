@@ -1,6 +1,7 @@
 defmodule HybridsocialWeb.Api.V1.PageController do
   use HybridsocialWeb, :controller
 
+  alias Hybridsocial.Feeds.Visibility
   alias Hybridsocial.Pages
   alias Hybridsocial.Social
   import HybridsocialWeb.Helpers.Pagination, only: [clamp_limit: 1]
@@ -129,6 +130,8 @@ defmodule HybridsocialWeb.Api.V1.PageController do
           |> where([p], p.page_id == ^id)
           |> where([p], is_nil(p.deleted_at))
           |> where([p], is_nil(p.hidden_at))
+          |> where([p], not is_nil(p.published_at))
+          |> Visibility.apply_post_visibility(viewer_id)
           |> maybe_apply_cursor(cursor)
           # Pinned posts at the top — same pattern as group_timeline.
           |> order_by([p], desc: p.is_pinned, desc: p.inserted_at)

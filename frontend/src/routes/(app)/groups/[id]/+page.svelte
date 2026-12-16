@@ -245,7 +245,7 @@
           {#if membersLoading}
             <div class="tab-loading"><Spinner /></div>
           {:else if members.length === 0}
-            <div class="tab-empty"><p class="empty-text">No members</p></div>
+            <div class="tab-empty"><p class="empty-text">{group && group.visibility !== 'public' && !group.is_member ? 'Only members can see who is in this group' : 'No members'}</p></div>
           {:else}
             <ul class="member-list">
               {#each members as member (member.id || member.identity_id)}

@@ -288,19 +288,19 @@ defmodule HybridsocialWeb.Api.V1.AuthControllerTest do
 
       response = json_response(conn, 200)
       assert response["otp_required"] == true
-      assert response["identity_id"] != nil
+      assert is_binary(response["otp_token"])
+      refute response["access_token"]
     end
 
     test "POST /api/v1/auth/2fa/login with valid code returns tokens", %{
       conn: conn,
-      identity_id: identity_id,
       secret: secret
     } do
       code = NimbleTOTP.verification_code(secret)
 
       conn =
         post(conn, "/api/v1/auth/2fa/login", %{
-          "identity_id" => identity_id,
+          "otp_token" => otp_token(conn),
           "code" => code
         })
 
@@ -310,17 +310,52 @@ defmodule HybridsocialWeb.Api.V1.AuthControllerTest do
     end
 
     test "POST /api/v1/auth/2fa/login with invalid code returns error", %{
-      conn: conn,
-      identity_id: identity_id
+      conn: conn
     } do
       conn =
         post(conn, "/api/v1/auth/2fa/login", %{
-          "identity_id" => identity_id,
+          "otp_token" => otp_token(conn),
           "code" => "000000"
         })
 
       assert json_response(conn, 401)["error"] == "2fa.invalid_code"
     end
+
+    test "a valid code is useless without the password step", %{
+      conn: conn,
+      identity_id: identity_id,
+      secret: secret
+    } do
+      code = NimbleTOTP.verification_code(secret)
+
+      for params <- [%{"identity_id" => identity_id}, %{"otp_token" => identity_id}] do
+        resp = post(conn, "/api/v1/auth/2fa/login", Map.put(params, "code", code))
+        assert resp.status in [400, 401]
+        refute resp.resp_body =~ "access_token"
+      end
+    end
+
+    test "guessing is capped per account, whatever the address", %{conn: conn, secret: secret} do
+      token = otp_token(conn)
+
+      for _ <- 1..10 do
+        post(conn, "/api/v1/auth/2fa/login", %{"otp_token" => token, "code" => "000000"})
+      end
+
+      code = NimbleTOTP.verification_code(secret)
+      conn = post(conn, "/api/v1/auth/2fa/login", %{"otp_token" => token, "code" => code})
+      assert json_response(conn, 429)
+    end
+  end
+
+  defp otp_token(conn) do
+    conn
+    |> post("/api/v1/auth/login", %{
+      "email" => "test@example.com",
+      "password" => "password1234567890"
+    })
+    |> json_response(200)
+    |> Map.fetch!("otp_token")
   end
 
   describe "DELETE /api/v1/auth/2fa" do

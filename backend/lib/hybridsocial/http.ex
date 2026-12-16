@@ -19,10 +19,21 @@ defmodule Hybridsocial.HTTP do
       themselves, as they did with HTTPoison.
     * response headers come back as a `[{name, value}]` list, not Req's map.
 
+  Pass `external: true` whenever someone outside the server had a say in the URL
+  (federation, link previews, bot webhooks, push endpoints). It refuses internal
+  addresses, checking every redirect too. Leave it off only for addresses the
+  operator configures, such as the search server.
+
+  `max_body_length` caps the response in bytes; `external: true` requests always
+  have a cap (5 MB), and 30 seconds in all to send the body, so that a hostile
+  server can't fill the memory or keep us waiting one byte at a time.
+
   Returns `{:ok, %Hybridsocial.HTTP.Response{}}` or
   `{:error, %Hybridsocial.HTTP.Error{}}`, mirroring HTTPoison's structs
   (fields `status_code`/`body`/`headers` and `reason`).
   """
+
+  alias Hybridsocial.Security.UrlValidator
 
   defmodule Response do
     @moduledoc false
@@ -34,6 +45,9 @@ defmodule Hybridsocial.HTTP do
     defstruct [:reason, :id]
   end
 
+  @max_external_body 5 * 1024 * 1024
+  @max_external_ms 30_000
+
   def get(url, headers \\ [], opts \\ []), do: request(:get, url, "", headers, opts)
   def delete(url, headers \\ [], opts \\ []), do: request(:delete, url, "", headers, opts)
 
@@ -43,6 +57,75 @@ defmodule Hybridsocial.HTTP do
   def put(url, body \\ "", headers \\ [], opts \\ []), do: request(:put, url, body, headers, opts)
 
   def request(method, url, body \\ "", headers \\ [], opts \\ []) do
+    if Keyword.get(opts, :external, false),
+      do: request_external(method, url, body, headers, opts, Keyword.get(opts, :max_redirect, 4)),
+      else: send_request(method, url, body, headers, opts)
+  end
+
+  # Follows redirects itself so that every hop is checked. `headers` may be a
+  # function of the URL, for headers that must be signed again on each hop.
+  defp request_external(method, url, body, headers, opts, redirects_left) do
+    with {:ok, ip} <- UrlValidator.resolve(url) do
+      hop_headers = if is_function(headers, 1), do: headers.(url), else: headers
+      {pinned_url, pinned_headers} = pin_address(url, ip, hop_headers)
+
+      hop_opts =
+        opts
+        |> Keyword.put(:follow_redirect, false)
+        |> Keyword.put_new(:max_body_length, @max_external_body)
+
+      with {:ok, response} <- send_request(method, pinned_url, body, pinned_headers, hop_opts) do
+        response = %{response | request_url: url}
+
+        case redirect_target(method, response, opts) do
+          nil ->
+            {:ok, response}
+
+          _ when redirects_left == 0 ->
+            {:error, %Error{reason: :too_many_redirects}}
+
+          target ->
+            request_external(method, target, body, headers, opts, redirects_left - 1)
+        end
+      end
+    else
+      {:error, reason} -> {:error, %Error{reason: reason}}
+    end
+  end
+
+  defp redirect_target(:get, %Response{status_code: status} = response, opts)
+       when status in [301, 302, 303, 307, 308] do
+    location = Enum.find_value(response.headers, fn {k, v} -> k == "location" && v end)
+
+    if location && Keyword.get(opts, :follow_redirect, false),
+      do: response.request_url |> URI.merge(location) |> URI.to_string()
+  end
+
+  defp redirect_target(_method, _response, _opts), do: nil
+
+  @doc """
+  Points an http request at the address that was just checked, since the name
+  could resolve to an internal one by now. Over https the certificate check
+  covers that: an internal service has no certificate for the remote name.
+  """
+  def pin_address(url, ip, headers) do
+    case URI.parse(url) do
+      %URI{scheme: "http", host: host, port: port} = uri ->
+        pinned = %{uri | host: ip |> :inet.ntoa() |> to_string(), authority: nil}
+
+        if Enum.any?(headers, fn {name, _} -> String.downcase(name) == "host" end) do
+          {URI.to_string(pinned), headers}
+        else
+          host_header = if port == 80, do: host, else: "#{host}:#{port}"
+          {URI.to_string(pinned), [{"Host", host_header} | headers]}
+        end
+
+      _ ->
+        {url, headers}
+    end
+  end
+
+  defp send_request(method, url, body, headers, opts) do
     req_opts =
       [
         method: method,
@@ -59,11 +142,15 @@ defmodule Hybridsocial.HTTP do
       |> maybe_put(:params, Keyword.get(opts, :params))
       # Test seam: a `Req.Test` stub. Never passed in production code.
       |> maybe_put(:plug, Keyword.get(opts, :plug))
+      |> maybe_put(:into, capped_body(Keyword.get(opts, :max_body_length)))
       |> put_receive_timeout(opts)
       |> put_connect_options(opts)
 
     try do
       case Req.request(req_opts) do
+        {:ok, %Req.Response{private: %{body_refused: reason}}} ->
+          {:error, %Error{reason: reason}}
+
         {:ok, %Req.Response{status: status, body: rbody, headers: rheaders}} ->
           {:ok,
            %Response{
@@ -87,6 +174,30 @@ defmodule Hybridsocial.HTTP do
         else
           reraise e, __STACKTRACE__
         end
+    end
+  end
+
+  defp capped_body(nil), do: nil
+
+  defp capped_body(max) do
+    deadline = System.monotonic_time(:millisecond) + @max_external_ms
+
+    fn {:data, data}, {req, resp} ->
+      size = Req.Response.get_private(resp, :body_size, 0) + byte_size(data)
+
+      refused =
+        cond do
+          size > max -> :body_too_large
+          System.monotonic_time(:millisecond) > deadline -> :timeout
+          true -> nil
+        end
+
+      if refused do
+        {:halt, {req, Req.Response.put_private(resp, :body_refused, refused)}}
+      else
+        resp = Req.Response.put_private(resp, :body_size, size)
+        {:cont, {req, %{resp | body: [resp.body | data]}}}
+      end
     end
   end
 

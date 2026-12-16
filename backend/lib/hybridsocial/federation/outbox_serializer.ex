@@ -53,6 +53,7 @@ defmodule Hybridsocial.Federation.OutboxSerializer do
       |> where([p], p.identity_id == ^identity.id)
       |> where([p], is_nil(p.deleted_at))
       |> where([p], p.visibility == "public")
+      |> where([p], is_nil(p.scheduled_at) or not is_nil(p.published_at))
       |> order_by([p], desc: p.published_at)
       |> limit(^page_size)
       |> offset(^offset)
@@ -93,6 +94,7 @@ defmodule Hybridsocial.Federation.OutboxSerializer do
     |> where([p], p.identity_id == ^identity_id)
     |> where([p], is_nil(p.deleted_at))
     |> where([p], p.visibility == "public")
+    |> where([p], is_nil(p.scheduled_at) or not is_nil(p.published_at))
     |> Repo.aggregate(:count)
   end
 

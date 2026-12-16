@@ -36,12 +36,14 @@ defmodule Hybridsocial.Federation.HTTPMessageSignatureTest do
       Application.delete_env(:hybridsocial, :http_signature_fetch_options)
     end)
 
-    actor = "https://mastodon.example/users/u#{System.unique_integer([:positive])}"
+    actor = "https://203.0.113.10/users/u#{System.unique_integer([:positive])}"
     key_id = actor <> "#main-key"
     {priv, pub_pem} = keypair()
 
     Req.Test.stub(__MODULE__, fn conn ->
-      Req.Test.json(conn, %{
+      conn
+      |> Plug.Conn.put_resp_content_type("application/activity+json")
+      |> Req.Test.json(%{
         "id" => actor,
         "publicKey" => %{"id" => key_id, "owner" => actor, "publicKeyPem" => pub_pem}
       })

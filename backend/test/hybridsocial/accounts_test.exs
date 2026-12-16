@@ -37,10 +37,10 @@ defmodule Hybridsocial.AccountsTest do
     test "rejects duplicate email" do
       assert {:ok, _} = Accounts.register_user(@valid_user_attrs)
 
-      assert {:error, changeset} =
+      assert {:error, {:email_taken, %{handle: "other"}}} =
                Accounts.register_user(%{@valid_user_attrs | "handle" => "other"})
 
-      assert %{email: ["has already been taken"]} = errors_on(changeset)
+      refute Accounts.get_identity_by_handle("other")
     end
 
     test "rejects invalid handle characters" do

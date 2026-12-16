@@ -8,6 +8,18 @@ const config = {
 		}),
 		csrf: {
 			checkOrigin: false
+		},
+		// Only our own scripts run, and the ones they load (captcha, analytics):
+		// markup that slips past the sanitizer can't.
+		csp: {
+			mode: 'nonce',
+			directives: {
+				'script-src': ['self', 'strict-dynamic'],
+				'worker-src': ['self', 'blob:'],
+				'object-src': ['none'],
+				'base-uri': ['self'],
+				'frame-ancestors': ['none']
+			}
 		}
 	},
 	vitePlugin: {

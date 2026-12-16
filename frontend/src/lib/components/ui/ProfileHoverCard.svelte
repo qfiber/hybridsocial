@@ -330,8 +330,8 @@
             <div class="hc-follows-you">{$t('profile.follows_you')}</div>
           {/if}
 
-          {#if account.bio}
-            <div class="hc-bio">{@html account.bio}</div>
+          {#if account.bio_html}
+            <div class="hc-bio">{@html account.bio_html}</div>
           {/if}
         </div>
       {/if}

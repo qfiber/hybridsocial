@@ -69,6 +69,18 @@ defmodule Hybridsocial.Emails do
     render("password_reset", user, assigns)
   end
 
+  @doc "Sent when someone signs up with an address that already has an account."
+  def email_already_registered_email(user) do
+    assigns = %{
+      "instance_name" => instance_name(),
+      "user" => user_assigns(user),
+      "login_url" => "#{base_url()}/login",
+      "recover_url" => "#{base_url()}/recover"
+    }
+
+    render("email_already_registered", user, assigns)
+  end
+
   @doc """
   Alerts a staff member that a new item landed in the moderation
   queue. Throttled per-recipient by the caller.

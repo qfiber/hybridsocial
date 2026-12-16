@@ -49,24 +49,11 @@ defmodule HybridsocialWeb.Api.V1.SubscriptionController do
   end
 
   # POST /api/v1/subscriptions
-  def create(conn, params) do
-    identity = conn.assigns.current_identity
-
-    attrs = %{
-      plan: params["plan"] || "premium",
-      payment_provider: params["payment_provider"],
-      external_id: params["external_id"]
-    }
-
-    case Premium.create_subscription(identity.id, attrs) do
-      {:ok, subscription} ->
-        conn |> put_status(:created) |> json(serialize_subscription(subscription))
-
-      {:error, changeset} ->
-        conn
-        |> put_status(:unprocessable_entity)
-        |> json(%{error: "validation.failed", details: format_errors(changeset)})
-    end
+  # Nothing takes payments yet, and a subscription unlocks features, so none can
+  # be opened here. Once a provider is connected, its confirmed payment calls
+  # Premium.create_subscription/2, never the buyer's own request.
+  def create(conn, _params) do
+    conn |> put_status(:payment_required) |> json(%{error: "subscription.payment_unavailable"})
   end
 
   # GET /api/v1/subscriptions/current

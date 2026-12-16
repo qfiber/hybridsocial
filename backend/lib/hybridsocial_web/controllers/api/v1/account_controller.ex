@@ -113,14 +113,17 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
     end
   end
 
-  def delete(conn, _params) do
+  def delete(conn, params) do
     identity = conn.assigns.current_identity
 
-    case Accounts.soft_delete_identity(identity) do
-      {:ok, _} ->
-        conn
-        |> put_status(:ok)
-        |> json(%{message: "account.deletion_scheduled"})
+    with :ok <- Accounts.check_password(identity.id, params["password"]),
+         {:ok, _} <- Accounts.soft_delete_identity(identity) do
+      conn
+      |> put_status(:ok)
+      |> json(%{message: "account.deletion_scheduled"})
+    else
+      {:error, :invalid_password} ->
+        conn |> put_status(:forbidden) |> json(%{error: "auth.invalid_password"})
 
       {:error, changeset} ->
         conn
@@ -402,14 +405,18 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
 
   # --- Actor Migration ---
 
-  def migrate(conn, %{"target_account" => target_account}) do
+  def migrate(conn, %{"target_account" => target_account} = params) do
     identity = conn.assigns.current_identity
 
-    case Hybridsocial.Federation.Migration.initiate_migration(identity.id, target_account) do
-      {:ok, updated_identity} ->
-        conn
-        |> put_status(:ok)
-        |> json(%{message: "migration.initiated", moved_to: updated_identity.moved_to})
+    with :ok <- Accounts.check_password(identity.id, params["password"]),
+         {:ok, updated_identity} <-
+           Hybridsocial.Federation.Migration.initiate_migration(identity.id, target_account) do
+      conn
+      |> put_status(:ok)
+      |> json(%{message: "migration.initiated", moved_to: updated_identity.moved_to})
+    else
+      {:error, :invalid_password} ->
+        conn |> put_status(:forbidden) |> json(%{error: "auth.invalid_password"})
 
       {:error, :identity_not_found} ->
         conn |> put_status(:not_found) |> json(%{error: "account.not_found"})

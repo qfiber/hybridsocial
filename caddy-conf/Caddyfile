@@ -58,6 +58,9 @@
 	@streaming path /api/v1/streaming/*
 	handle @streaming {
 		reverse_proxy backend:4000 {
+			# The app believes this header only from its own proxy, and
+			# header_up overwrites whatever the visitor sent.
+			header_up X-Client-IP {client_ip}
 			# SSE must stream, not buffer. Without flush_interval -1 Caddy
 			# buffers the response, so the client's EventSource never sees
 			# the headers/heartbeats, times out, and reconnect-loops.
@@ -89,11 +92,15 @@
 		# returned an HTML page and every signed fetch we made was refused.
 		@api path /api/* /.well-known/* /nodeinfo/* /inbox /actor /actor/outbox /objects/* /users/* /actors/* /activities/* /posts/* /dm/* /oauth/* /media/* /uploads/* /proxy/* /robots.txt /sitemap.xml /sitemap/*
 		handle @api {
-			reverse_proxy backend:4000
+			reverse_proxy backend:4000 {
+				header_up X-Client-IP {client_ip}
+			}
 		}
 
 		# SvelteKit frontend
-		reverse_proxy frontend:3000
+		reverse_proxy frontend:3000 {
+			header_up X-Client-IP {client_ip}
+		}
 	}
 
 	# Defense-in-depth response headers.

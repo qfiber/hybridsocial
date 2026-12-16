@@ -69,14 +69,13 @@ defmodule Hybridsocial.Media.MediaProxy do
   end
 
   defp sign(data) do
-    secret = secret_key()
-
-    :crypto.mac(:hmac, :sha256, secret, data)
+    :crypto.mac(:hmac, :sha256, secret_key(), "media_proxy:" <> data)
     |> Base.url_encode64(padding: false)
   end
 
   defp secret_key do
-    Application.get_env(:hybridsocial, :secret_key_base, "default-secret-change-me")
+    # No fallback: with a known key anyone can make the server fetch any URL.
+    HybridsocialWeb.Endpoint.config(:secret_key_base) || raise "secret_key_base is not set"
   end
 
   # Our own content — never proxy it. Covers both the app host and the

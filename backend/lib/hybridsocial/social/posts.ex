@@ -46,6 +46,7 @@ defmodule Hybridsocial.Social.Posts do
       |> Map.put("content_html", content_html)
       |> maybe_resolve_root_id()
       |> maybe_resolve_parent_ap_id()
+      |> keep_in_closed_group()
 
     changeset =
       %Post{}
@@ -72,6 +73,21 @@ defmodule Hybridsocial.Social.Posts do
       |> insert_post(attrs, uploader_id(identity, identity_id))
     end
   end
+
+  # A post in a group that isn't public stays in the group, whatever audience the
+  # client asked for or left out.
+  defp keep_in_closed_group(%{"group_id" => group_id} = attrs)
+       when is_binary(group_id) and group_id != "" do
+    case Hybridsocial.Groups.get_group(group_id) do
+      %{visibility: visibility} when visibility != :public ->
+        Map.put(attrs, "visibility", "group")
+
+      _ ->
+        attrs
+    end
+  end
+
+  defp keep_in_closed_group(attrs), do: attrs
 
   @doc """
   The instance-wide range a timed post's lifetime must fall in, in seconds.
@@ -755,8 +771,9 @@ defmodule Hybridsocial.Social.Posts do
             level = resolve_markdown_level(attrs, limits)
             Map.put(attrs, "content_html", maybe_render_content_html(content, level))
 
+          # `attrs` are the raw request params: never take HTML from the client.
           _ ->
-            attrs
+            Map.delete(attrs, "content_html")
         end
 
       revision_number = get_next_revision_number(post_id)
@@ -1092,6 +1109,10 @@ defmodule Hybridsocial.Social.Posts do
         viewer_id
       ) do
     cond do
+      # Scheduled and not out yet.
+      post.scheduled_at && is_nil(post.published_at) && viewer_id != author_id ->
+        false
+
       # A locked account is private to anyone not logged in, even for posts marked
       # public. See Accounts.hidden_from_viewer?/2.
       is_nil(viewer_id) and author_locked?(post) ->
@@ -1244,11 +1265,7 @@ defmodule Hybridsocial.Social.Posts do
   # Reacting to a group-scoped post requires approved membership — a banned
   # member could otherwise keep reacting to the group's content indefinitely.
   #
-  # Deliberately narrow: this checks group membership only, not general
-  # readability via `viewer_can_read?/2`. `react/4` is also the federation
-  # inbox's entry point for remote Likes (inbox.ex), and gating those on a
-  # local readability predicate would drop legitimate remote reactions. A
-  # remote actor who *is* an approved member still passes.
+  # A remote actor who *is* an approved member still passes.
   defp check_group_reaction_allowed(%Post{group_id: gid, visibility: "group"}, identity_id)
        when is_binary(gid) do
     if Hybridsocial.Groups.can_do_in_group?(gid, identity_id, :react),
@@ -1258,11 +1275,19 @@ defmodule Hybridsocial.Social.Posts do
 
   defp check_group_reaction_allowed(_post, _identity_id), do: :ok
 
+  # Only someone who can read a post may react to it. The federation inbox passes
+  # `remote: true` to skip this: we don't always know why a remote account was
+  # sent a post, so the check would drop legitimate remote Likes.
+  defp check_reaction_readable(post, identity_id, opts) do
+    if opts[:remote] || viewer_can_read?(post, identity_id), do: :ok, else: {:error, :not_found}
+  end
+
   def react(post_id, identity_id, type, opts \\ []) do
     target_media_id = Keyword.get(opts, :target_media_id)
 
     with {:ok, post} <- get_existing_post(post_id),
          :ok <- check_group_reaction_allowed(post, identity_id),
+         :ok <- check_reaction_readable(post, identity_id, opts),
          :ok <- validate_target_media(post_id, target_media_id) do
       case get_existing_reaction(post_id, identity_id, target_media_id) do
         nil ->
@@ -1592,6 +1617,7 @@ defmodule Hybridsocial.Social.Posts do
     |> where([p], p.id in ^post_ids and is_nil(p.deleted_at))
     |> preload([:identity, :quote])
     |> Repo.all()
+    |> Enum.filter(&viewer_can_read?(&1, identity_id))
     |> Enum.sort_by(fn p -> Enum.find_index(post_ids, &(&1 == p.id)) end)
   end
 

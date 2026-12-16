@@ -183,6 +183,19 @@ defmodule Hybridsocial.Social.PostsTest do
       assert edited.content_html =~ "<h1"
       assert edited.content_html == created.content_html
     end
+
+    test "never takes HTML from the client" do
+      identity = create_user("htmledit", "htmledit@test.com")
+      {:ok, created} = Posts.create_post(identity.id, %{"content" => "hi"})
+
+      {:ok, edited} =
+        Posts.edit_post(created.id, identity.id, %{
+          "sensitive" => true,
+          "content_html" => "<img src=x onerror=alert(1)>"
+        })
+
+      assert edited.content_html == created.content_html
+    end
   end
 
   describe "delete_post/2" do
@@ -374,8 +387,6 @@ defmodule Hybridsocial.Social.PostsTest do
   end
 
   describe "create_post/3 with media_ids" do
-    @jpeg_bytes <<0xFF, 0xD8, 0xFF, 0xE0, 0::size(160)>>
-
     defp upload_media(identity_id, content_type \\ "image/jpeg", ext \\ "jpg") do
       tmp_path =
         Path.join(
@@ -383,7 +394,7 @@ defmodule Hybridsocial.Social.PostsTest do
           "posts_test_#{:erlang.unique_integer([:positive])}.#{ext}"
         )
 
-      File.write!(tmp_path, @jpeg_bytes)
+      File.cp!("test/support/fixtures/red.#{ext}", tmp_path)
 
       upload = %Plug.Upload{
         path: tmp_path,

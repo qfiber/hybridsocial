@@ -160,11 +160,6 @@ defmodule HybridsocialWeb.Api.V1.Admin.BackupController do
           {:error, :no_file} ->
             conn |> put_status(:not_found) |> json(%{error: "backup.no_file"})
 
-          {:error, :invalid_passphrase} ->
-            conn
-            |> put_status(:unprocessable_entity)
-            |> json(%{error: "backup.invalid_passphrase"})
-
           {:error, :decryption_failed} ->
             conn
             |> put_status(:unprocessable_entity)
