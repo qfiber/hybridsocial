@@ -31,9 +31,12 @@ defmodule Hybridsocial.Trending.Worker do
     # One rescue per step: a failure in one must not silently stop the others.
     run("trending posts", &Hybridsocial.Trending.compute_trending_posts/0)
     run("trending hashtags", &Hybridsocial.Trending.compute_trending_hashtags/0)
+    run("trending links", &Hybridsocial.Trending.compute_trending_links/0)
     run("explore feed", &ExploreFeed.refresh/0)
     run("trending cleanup", &Hybridsocial.Trending.cleanup_old_trending/0)
     run("export cleanup", &Hybridsocial.Portability.cleanup_expired_exports/0)
+    run("idempotency key cleanup", &Hybridsocial.Idempotency.cleanup_expired/0)
+    run("federation dedup cleanup", &Hybridsocial.Federation.cleanup_expired_dedup/0)
 
     Process.send_after(self(), :compute, interval())
     {:noreply, state}

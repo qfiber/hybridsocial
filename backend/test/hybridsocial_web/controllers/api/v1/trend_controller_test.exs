@@ -69,9 +69,47 @@ defmodule HybridsocialWeb.Api.V1.TrendControllerTest do
   end
 
   describe "GET /api/v1/trends/links" do
-    test "returns empty list (placeholder)", %{conn: conn} do
-      conn = get(conn, "/api/v1/trends/links")
-      assert json_response(conn, 200) == []
+    defp share(handle, url, attrs \\ %{}) do
+      user = create_user(handle, "#{handle}@test.com")
+      attrs = Map.put(attrs, "content", "Read (this) #{url} <b>now</b>")
+      {:ok, _} = Hybridsocial.Social.Posts.create_post(user.id, attrs)
+      user
+    end
+
+    defp preview(url) do
+      Hybridsocial.Repo.insert!(%Hybridsocial.Content.LinkPreview{
+        url_hash: :crypto.hash(:sha256, String.downcase(url)) |> Base.encode16(case: :lower),
+        url: url,
+        title: "Some news",
+        fetched_at: DateTime.utc_now()
+      })
+    end
+
+    test "lists what several people shared in public posts", %{conn: conn} do
+      # Longer than the column that names the trending thing.
+      shared = "https://news.example/" <> String.duplicate("a", 300)
+      once = "https://news.example/once"
+      private = "https://news.example/private"
+      locked = "https://news.example/locked"
+      for url <- [shared, once, private, locked], do: preview(url)
+
+      for h <- ~w(linka linkb), do: share(h, shared)
+      for h <- ~w(linkc linkd), do: share(h, private, %{"visibility" => "followers"})
+      for h <- ~w(linke linkf), do: share(h, "https://news.example/no-preview")
+      for h <- ~w(linki linkj), do: share(h, HybridsocialWeb.Endpoint.url() <> "/post/1")
+      share("linkg", once)
+
+      for h <- ~w(linkh linkk) do
+        share(h, locked) |> Ecto.Changeset.change(is_locked: true) |> Hybridsocial.Repo.update!()
+      end
+
+      # The second run replaces the first.
+      for _ <- 1..2, do: :ok = Hybridsocial.Trending.compute_trending_links()
+
+      assert [%{"url" => ^shared, "title" => "Some news", "history" => [day]}] =
+               conn |> get("/api/v1/trends/links") |> json_response(200)
+
+      assert %{"accounts" => "2", "uses" => "2"} = day
     end
   end
 end

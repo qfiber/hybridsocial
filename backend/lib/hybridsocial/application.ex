@@ -33,6 +33,8 @@ defmodule Hybridsocial.Application do
             Hybridsocial.Streaming.NatsBridge,
             # Sends queued ActivityPub deliveries and retries failed ones
             Hybridsocial.Federation.DeliveryWorker,
+            # Processes activities that arrived from other servers
+            Hybridsocial.Federation.InboxWorker,
             Hybridsocial.Content.ScheduledPostWorker,
             Hybridsocial.Trending.Worker,
             Hybridsocial.Search.IndexWorker,

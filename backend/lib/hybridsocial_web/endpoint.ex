@@ -81,7 +81,7 @@ defmodule HybridsocialWeb.Endpoint do
       CORSPlug.init(
         origin: origins,
         expose: ["link", "x-sudo-expires-at"],
-        headers: CORSPlug.defaults()[:headers] ++ ["x-sudo-passive"],
+        headers: CORSPlug.defaults()[:headers] ++ ["x-sudo-passive", "idempotency-key"],
         credentials: true
       )
 

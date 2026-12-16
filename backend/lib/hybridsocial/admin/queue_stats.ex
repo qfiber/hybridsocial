@@ -40,6 +40,7 @@ defmodule Hybridsocial.Admin.QueueStats do
       {"IndexWorker", Hybridsocial.Search.IndexWorker},
       {"SignalWorker", Hybridsocial.Feeds.SignalWorker},
       {"DeliveryWorker", Hybridsocial.Federation.DeliveryWorker},
+      {"InboxWorker", Hybridsocial.Federation.InboxWorker},
       {"ExpirationWorker", Hybridsocial.Federation.ActivityExpirationWorker}
     ]
 

@@ -121,7 +121,10 @@ defmodule Hybridsocial.Instance do
         },
         accounts: %{
           max_featured_tags: Config.get("max_featured_tags", 10)
-        }
+        },
+        # Tells clients that posts and messages can safely be sent again with
+        # the same Idempotency-Key, for this many seconds.
+        idempotency_keys: %{max_age: Hybridsocial.Idempotency.max_age_seconds()}
       },
       contact_account: contact_account(),
       rules: rules(),

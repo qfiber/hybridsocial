@@ -12,6 +12,7 @@ defmodule Hybridsocial.Trending do
   """
   import Ecto.Query
 
+  alias Hybridsocial.Content.LinkPreviews
   alias Hybridsocial.Feeds.Visibility
   alias Hybridsocial.Moderation.BlockedHashtag
   alias Hybridsocial.Repo
@@ -130,10 +131,84 @@ defmodule Hybridsocial.Trending do
   end
 
   @doc """
-  Returns trending links. Placeholder for now.
+  Finds the links that most people put in public posts in the last 24 hours. As
+  with a post's card, only its first link counts. Needs as many different
+  authors as a trending hashtag does.
   """
-  def get_trending_links(_opts \\ []) do
-    []
+  def compute_trending_links do
+    now = DateTime.utc_now()
+    cutoff = DateTime.add(now, -24, :hour)
+    min_accounts = hashtag_min_accounts()
+    # `LinkPreviews.extract_urls/1`, for PostgreSQL.
+    url = ~S(https?://[^\s<>"{}|\\^`\[\]]+)
+
+    links =
+      from(p in Post,
+        where: is_nil(p.deleted_at) and is_nil(p.hidden_at) and p.visibility == "public",
+        where: p.published_at >= ^cutoff and p.published_at <= ^now,
+        where: like(p.content, "%http%"),
+        where: p.identity_id not in subquery(Visibility.publicly_hidden_author_ids()),
+        select: %{
+          url: fragment("substring(?, ?::text)", p.content, ^url),
+          identity_id: p.identity_id
+        }
+      )
+      |> Visibility.apply_blocked_hashtag_filter()
+      |> Visibility.exclude_locked_for_anonymous(nil)
+
+    cards =
+      from(l in subquery(links),
+        where: not is_nil(l.url),
+        group_by: l.url,
+        having: count(l.identity_id, :distinct) >= ^min_accounts,
+        order_by: [desc: count(l.identity_id, :distinct), desc: count(), asc: l.url],
+        limit: @max_limit,
+        select: %{url: l.url, accounts: count(l.identity_id, :distinct), uses: count()}
+      )
+      |> Repo.all()
+      |> Enum.flat_map(&link_card/1)
+
+    Repo.transaction(fn ->
+      Repo.delete_all(from t in TrendingData, where: t.type == "link")
+
+      for card <- cards do
+        %TrendingData{}
+        |> TrendingData.changeset(%{
+          type: "link",
+          # The address itself can be too long for this column.
+          target_id: :crypto.hash(:sha256, card.url) |> Base.encode16(case: :lower),
+          score: card.uses * :math.log(card.accounts + 1),
+          computed_at: now,
+          metadata: card
+        })
+        |> Repo.insert!()
+      end
+    end)
+
+    :ok
+  end
+
+  # One without a preview yet gets it in the background, for the next run.
+  defp link_card(link) do
+    own = HybridsocialWeb.Endpoint.url()
+
+    with false <- link.url == own or String.starts_with?(link.url, own <> "/"),
+         {:ok, preview} <- LinkPreviews.cached_preview(link.url) do
+      [Map.merge(link, Map.take(preview, [:title, :description, :image_url, :site_name]))]
+    else
+      _ -> []
+    end
+  end
+
+  @doc "Returns the trending links, most shared first."
+  def get_trending_links(opts \\ []) do
+    from(t in TrendingData,
+      where: t.type == "link",
+      order_by: [desc: t.score, asc: t.target_id],
+      limit: ^parse_limit(opts),
+      offset: ^parse_offset(opts)
+    )
+    |> Repo.all()
   end
 
   @doc """

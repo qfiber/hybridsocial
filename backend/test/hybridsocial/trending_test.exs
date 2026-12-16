@@ -80,12 +80,6 @@ defmodule Hybridsocial.TrendingTest do
     end
   end
 
-  describe "get_trending_links/1" do
-    test "returns empty list (placeholder)" do
-      assert Trending.get_trending_links() == []
-    end
-  end
-
   describe "cleanup_old_trending/0" do
     test "removes trending data older than 48 hours" do
       now = DateTime.utc_now() |> DateTime.truncate(:microsecond)

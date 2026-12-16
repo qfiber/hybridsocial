@@ -50,6 +50,15 @@ defmodule Hybridsocial.Federation.Inbox do
 
   def process(_), do: {:error, :invalid_activity}
 
+  @doc "The part of `process/1` that needs neither the database nor the network."
+  def check(%{"type" => _} = activity) do
+    activity = list_recipients(activity)
+
+    with :ok <- run_containment(activity), {:ok, _activity} <- run_validation(activity), do: :ok
+  end
+
+  def check(_), do: {:error, :invalid_activity}
+
   # --- Pre-processing pipeline ---
 
   # `to` and `cc` may be a single string; everything downstream expects lists.
