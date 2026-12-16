@@ -131,8 +131,9 @@ Two OTP trees under `backend/lib/`:
 - Security/discovery: `http_signature.ex`, `signed_fetch.ex`, `webfinger.ex`, `node_info.ex`,
   `instance_actor.ex`, and MRF message-rewrite filters in `mrf/`.
 
-Event flow uses **NATS JetStream** for durable events (post.created, reaction.created, …) that
-workers consume; Phoenix PubSub is kept for ephemeral real-time (SSE feeds, WebSocket DMs).
+Live events (SSE feeds, WebSocket DMs) go through Phoenix PubSub, and through plain **NATS** to
+other nodes (`Hybridsocial.Streaming`). Nothing there is stored: work that must survive a restart
+is queued in Postgres, such as `federation_deliveries`, sent by `Federation.DeliveryWorker`.
 
 **Periodic jobs — there is no Oban/cron.** Recurring work is a set of bare **self-ticking
 GenServers** listed in `application.ex` (started outside `:test`), each re-arming with

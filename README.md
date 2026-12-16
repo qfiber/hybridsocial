@@ -322,7 +322,8 @@ complete; the rest are partial and fall back to English).
   `2.7.2 (compatible; …)`), so some Mastodon clients work against it too.
 - **Settings live in the database.** Limits, features and integrations are edited in the admin
   panel at runtime. Environment variables cover infrastructure only.
-- **Events** go through NATS JetStream (durable) and Phoenix PubSub (real-time SSE/WebSocket).
+- **Live events** go through Phoenix PubSub (SSE/WebSocket) and NATS between servers. Work that must
+  survive a restart, such as federation deliveries, is queued in PostgreSQL.
   Periodic jobs are self-scheduling GenServers; there is no job queue library.
 
 ### Stack
@@ -333,7 +334,7 @@ complete; the rest are partial and fall back to English).
 | Frontend | SvelteKit 2, Svelte 5 |
 | Database | PostgreSQL 17 |
 | Cache | Valkey 8 |
-| Events | NATS JetStream |
+| Events | NATS |
 | Search | PostgreSQL full-text by default; OpenSearch or Meilisearch optional |
 | Media | Local disk or S3-compatible storage; libvips, ffmpeg |
 | Edge | Caddy with Coraza WAF (OWASP CRS), CrowdSec |

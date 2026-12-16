@@ -568,7 +568,26 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
         "password" => password,
         "password_confirmation" => confirmation
       }) do
-    case Accounts.reset_password(token, password, confirmation) do
+    token |> Accounts.reset_password(password, confirmation) |> render_password_change(conn)
+  end
+
+  def password_change(
+        %{assigns: %{current_identity: identity}} = conn,
+        %{"current_password" => current, "new_password" => new}
+      ) do
+    identity.id
+    |> Accounts.change_password(current, new, conn.assigns.current_token)
+    |> render_password_change(conn)
+  end
+
+  def password_change(conn, %{"current_password" => _}),
+    do: conn |> put_status(:unauthorized) |> json(%{error: "auth.unauthorized"})
+
+  def password_change(conn, _params),
+    do: conn |> put_status(:bad_request) |> json(%{error: "validation.failed"})
+
+  defp render_password_change(result, conn) do
+    case result do
       {:ok, user} ->
         Moderation.log(
           user.identity_id,
@@ -586,6 +605,9 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
 
       {:error, :token_expired} ->
         conn |> put_status(:unprocessable_entity) |> json(%{error: "auth.reset_token_expired"})
+
+      {:error, :invalid_password} ->
+        conn |> put_status(:forbidden) |> json(%{error: "auth.invalid_password"})
 
       {:error, changeset} ->
         conn

@@ -1053,12 +1053,50 @@ defmodule Hybridsocial.Moderation do
     %IpBan{}
     |> IpBan.changeset(attrs)
     |> Repo.insert()
+    |> forget_ip_bans()
   end
 
   def delete_ip_ban(id) do
     case Repo.get(IpBan, id) do
       nil -> {:error, :not_found}
-      ip_ban -> Repo.delete(ip_ban)
+      ip_ban -> ip_ban |> Repo.delete() |> forget_ip_bans()
+    end
+  end
+
+  # Every request asks, so the list is kept for a minute. A change clears it.
+  @ip_bans_key "ip_bans"
+
+  defp forget_ip_bans({:ok, _} = result) do
+    Hybridsocial.Cache.delete(@ip_bans_key)
+    result
+  end
+
+  defp forget_ip_bans(error), do: error
+
+  defp ip_bans do
+    if Application.get_env(:hybridsocial, :cache_ip_bans, true) do
+      case Hybridsocial.Cache.get(@ip_bans_key) do
+        bans when is_list(bans) ->
+          bans
+
+        _ ->
+          bans = load_ip_bans()
+          Hybridsocial.Cache.set(@ip_bans_key, bans, 60)
+          bans
+      end
+    else
+      load_ip_bans()
+    end
+  end
+
+  # String keys, as they come back from the cache.
+  defp load_ip_bans do
+    for ban <- Repo.all(IpBan) do
+      %{
+        "ip" => ban.ip_address,
+        "mask" => ban.subnet_mask,
+        "until" => ban.expires_at && DateTime.to_unix(ban.expires_at)
+      }
     end
   end
 
@@ -1066,19 +1104,18 @@ defmodule Hybridsocial.Moderation do
   Checks if an IP address matches any active (non-expired) ban, including CIDR ranges.
   """
   def ip_banned?(ip_string) when is_binary(ip_string) do
-    now = DateTime.utc_now()
+    now = System.os_time(:second)
 
-    IpBan
-    |> where([b], is_nil(b.expires_at) or b.expires_at > ^now)
-    |> Repo.all()
-    |> Enum.any?(fn ban -> ip_matches_ban?(ip_string, ban) end)
+    Enum.any?(ip_bans(), fn ban ->
+      (is_nil(ban["until"]) or ban["until"] > now) and ip_matches_ban?(ip_string, ban)
+    end)
   end
 
-  defp ip_matches_ban?(ip_string, %IpBan{ip_address: ban_ip, subnet_mask: nil}) do
+  defp ip_matches_ban?(ip_string, %{"ip" => ban_ip, "mask" => nil}) do
     ip_string == ban_ip
   end
 
-  defp ip_matches_ban?(ip_string, %IpBan{ip_address: ban_ip, subnet_mask: mask}) do
+  defp ip_matches_ban?(ip_string, %{"ip" => ban_ip, "mask" => mask}) do
     with {:ok, client_addr} <- :inet.parse_address(to_charlist(ip_string)),
          {:ok, ban_addr} <- :inet.parse_address(to_charlist(ban_ip)),
          {prefix_len, ""} <- Integer.parse(mask) do

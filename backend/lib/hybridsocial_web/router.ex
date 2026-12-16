@@ -97,7 +97,6 @@ defmodule HybridsocialWeb.Router do
     post "/confirm_email_change", AuthController, :confirm_email_change
     post "/2fa/login", AuthController, :login_with_otp
     post "/password/reset", AuthController, :password_reset
-    post "/password/change", AuthController, :password_change
     post "/recover/validate", AuthController, :recover_validate
     post "/recover/complete", AuthController, :recover_complete
     get "/pow_challenge", AuthController, :pow_challenge
@@ -114,6 +113,8 @@ defmodule HybridsocialWeb.Router do
 
     # Signing out has to work after the access token has expired.
     post "/logout", AuthController, :logout
+    # With an emailed token, or signed in with the current password.
+    post "/password/change", AuthController, :password_change
   end
 
   scope "/api/v1/auth", HybridsocialWeb.Api.V1 do
@@ -636,6 +637,11 @@ defmodule HybridsocialWeb.Router do
     pipe_through [:api, :optional_auth]
 
     get "/", AnnouncementController, :index
+  end
+
+  scope "/api/v1/announcements", HybridsocialWeb.Api.V1 do
+    pipe_through [:api, :authenticated]
+
     post "/:id/dismiss", AnnouncementController, :dismiss
   end
 

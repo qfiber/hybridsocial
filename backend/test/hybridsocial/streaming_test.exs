@@ -144,4 +144,31 @@ defmodule Hybridsocial.StreamingTest do
       assert_receive %{event: "conversation", payload: ^message}
     end
   end
+
+  describe "other nodes" do
+    test "a follower's stream gets a post from another node, not this node's own again" do
+      Phoenix.PubSub.subscribe(Hybridsocial.PubSub, "user:far")
+      message = %{"topics" => ["user:far"], "event" => "update", "payload" => %{"id" => "p"}}
+
+      Streaming.receive_remote(Map.put(message, "instance", "another"))
+      assert_receive %{event: "update", payload: %{"id" => "p"}}
+
+      own = :persistent_term.get({Streaming, :instance})
+      Streaming.receive_remote(Map.put(message, "instance", own))
+      refute_receive %{event: "update"}, 50
+    end
+  end
+
+  test "followers here get the post, followers elsewhere have no stream" do
+    [author, here, elsewhere] = for h <- ~w(sauthor shere selsewhere), do: create_user(h)
+    for f <- [here, elsewhere], do: {:ok, _} = Hybridsocial.Social.follow(f.id, author.id)
+    elsewhere |> Ecto.Changeset.change(is_local: false) |> Hybridsocial.Repo.update!()
+
+    for f <- [here, elsewhere],
+        do: Phoenix.PubSub.subscribe(Hybridsocial.PubSub, "user:#{f.id}")
+
+    Streaming.broadcast_post(%{id: "f", visibility: "followers", account_id: author.id, tags: []})
+    assert_receive %{event: "update", payload: %{id: "f"}}
+    refute_receive %{event: "update"}, 50
+  end
 end

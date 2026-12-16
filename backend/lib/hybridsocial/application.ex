@@ -6,6 +6,7 @@ defmodule Hybridsocial.Application do
   @impl true
   def start(_type, _args) do
     env = Application.get_env(:hybridsocial, :env)
+    Hybridsocial.Streaming.name_instance()
 
     children =
       [
@@ -26,14 +27,12 @@ defmodule Hybridsocial.Application do
             # sandbox connection. Tests that need it must start it themselves
             # via start_supervised!(Hybridsocial.Config.Store).
             Hybridsocial.Config.Store,
-            # NATS connection + JetStream setup
+            # NATS connection, for live events between nodes
             Hybridsocial.Nats,
             Hybridsocial.Nats.Setup,
-            # NATS consumers
-            Hybridsocial.Federation.NatsDeliveryConsumer,
             Hybridsocial.Streaming.NatsBridge,
-            Hybridsocial.Nats.JobConsumer,
-            # Legacy workers (kept as fallback + non-NATS jobs)
+            # Sends queued ActivityPub deliveries and retries failed ones
+            Hybridsocial.Federation.DeliveryWorker,
             Hybridsocial.Content.ScheduledPostWorker,
             Hybridsocial.Trending.Worker,
             Hybridsocial.Search.IndexWorker,

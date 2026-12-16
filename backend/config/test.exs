@@ -44,6 +44,9 @@ config :hybridsocial, federation_signature_check: false
 # checked back in. Tests that specifically exercise delivery flip this on.
 config :hybridsocial, federation_delivery_enabled: false
 
+# Tests running side by side share the cache but not the database.
+config :hybridsocial, cache_ip_bans: false
+
 # Use DB 1 for tests to avoid conflicts with dev data
 config :hybridsocial, :valkey_url, "redis://localhost:6379/1"
 

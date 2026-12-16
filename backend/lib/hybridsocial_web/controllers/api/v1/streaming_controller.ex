@@ -116,21 +116,20 @@ defmodule HybridsocialWeb.Api.V1.StreamingController do
   """
   def deliver_to_viewer?(_payload, viewer_id) when not is_nil(viewer_id), do: true
 
-  def deliver_to_viewer?(payload, nil) do
-    case payload_author_id(payload) do
-      nil -> true
-      author_id -> not MapSet.member?(Visibility.locked_among([author_id]), author_id)
-    end
-  end
-
-  defp payload_author_id(%{} = payload) do
+  def deliver_to_viewer?(payload, nil) when is_map(payload) do
     case payload[:account] || payload["account"] do
-      %{} = account -> account[:id] || account["id"]
-      _ -> nil
+      # Posts say so themselves: this runs for every open stream.
+      %{is_locked: locked?} when is_boolean(locked?) -> not locked?
+      %{"is_locked" => locked?} when is_boolean(locked?) -> not locked?
+      %{} = account -> not locked?(account[:id] || account["id"])
+      _ -> true
     end
   end
 
-  defp payload_author_id(_payload), do: nil
+  def deliver_to_viewer?(_payload, nil), do: true
+
+  defp locked?(nil), do: false
+  defp locked?(author_id), do: MapSet.size(Visibility.locked_among([author_id])) > 0
 
   # `public_stream?` marks streams anyone can open, so events are checked per viewer.
   defp listen_loop(conn, viewer_id \\ nil, public_stream? \\ false) do

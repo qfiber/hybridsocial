@@ -1272,6 +1272,25 @@ defmodule Hybridsocial.Accounts do
     {count, nil}
   end
 
+  @doc """
+  Changes the password of someone signed in. Their other sessions end, in case
+  the old password was known to someone else; the one with `current_token` stays.
+  """
+  def change_password(identity_id, current_password, new_password, current_token) do
+    with :ok <- check_password(identity_id, current_password),
+         {:ok, user} <-
+           identity_id
+           |> get_user()
+           |> User.password_changeset(%{
+             "password" => new_password,
+             "password_confirmation" => new_password
+           })
+           |> Repo.update() do
+      Hybridsocial.Auth.revoke_other_sessions(identity_id, current_token)
+      {:ok, user}
+    end
+  end
+
   @doc "Whether this is the account's password, for confirming a step that can't be undone."
   def check_password(identity_id, password) when is_binary(password) do
     case get_user(identity_id) do
