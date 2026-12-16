@@ -75,9 +75,10 @@ jobs:
       run:
         working-directory: backend/
 
+    # From the AWS mirror: Docker Hub refuses pulls from the runners at times.
     services:
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_USER: hybridsocial
           POSTGRES_PASSWORD: hybridsocial_dev
@@ -91,7 +92,7 @@ jobs:
           --health-retries 5
 
       valkey:
-        image: valkey/valkey:8-alpine
+        image: public.ecr.aws/valkey/valkey:8-alpine
         ports:
           - 6379:6379
         options: >-
