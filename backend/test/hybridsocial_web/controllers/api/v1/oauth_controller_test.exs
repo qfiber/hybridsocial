@@ -577,6 +577,11 @@ defmodule HybridsocialWeb.Api.V1.OAuthControllerTest do
 
       assert second["access_token"] != first["access_token"]
 
+      # It can't be traded for a full first-party session.
+      conn
+      |> post("/api/v1/auth/refresh", %{"refresh_token" => second["refresh_token"]})
+      |> json_response(401)
+
       # The spent refresh token is dead.
       conn
       |> post("/oauth/token", %{
@@ -652,6 +657,21 @@ defmodule HybridsocialWeb.Api.V1.OAuthControllerTest do
       })
       |> json_response(200)
       |> Map.fetch!("access_token")
+    end
+
+    test "the admin API needs an admin scope however the path is written", %{conn: conn} do
+      identity = create_user("scopeuser", "scopeuser@example.com")
+      token = token_for_scopes(conn, identity, ["read"])
+
+      for path <- ["/api/v1/admin/reports", "/api/v1//admin/reports", "/api/v1/%61dmin/reports"] do
+        resp =
+          Phoenix.ConnTest.build_conn()
+          |> put_req_header("authorization", "Bearer #{token}")
+          |> get(path)
+          |> json_response(403)
+
+        assert resp["error"] == "oauth.insufficient_scope"
+      end
     end
 
     test "a read-only token can read but not write", %{conn: conn} do

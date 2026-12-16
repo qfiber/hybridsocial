@@ -7,6 +7,7 @@ defmodule HybridsocialWeb.Api.V1.StreamingController do
   use HybridsocialWeb, :controller
 
   alias Hybridsocial.Feeds.Visibility
+  alias Hybridsocial.Groups
 
   @doc """
   Streams user-specific events: notifications, home timeline updates, DM notifications.
@@ -56,14 +57,27 @@ defmodule HybridsocialWeb.Api.V1.StreamingController do
   end
 
   @doc """
-  Streams new group posts. Requires authentication.
+  Streams new group posts. Requires authentication, and membership unless the
+  group is public, like the group timeline.
   """
   def group(conn, %{"id" => group_id}) do
-    conn = start_sse(conn)
+    group = Groups.get_group(group_id)
 
-    Phoenix.PubSub.subscribe(Hybridsocial.PubSub, "group:#{group_id}")
+    cond do
+      is_nil(group) ->
+        conn |> put_status(:not_found) |> json(%{error: "group.not_found"})
 
-    listen_loop(conn)
+      group.visibility != :public and
+          not Groups.member?(group_id, conn.assigns.current_identity.id) ->
+        conn |> put_status(:forbidden) |> json(%{error: "group.forbidden"})
+
+      true ->
+        conn = start_sse(conn)
+
+        Phoenix.PubSub.subscribe(Hybridsocial.PubSub, "group:#{group_id}")
+
+        listen_loop(conn)
+    end
   end
 
   @doc """

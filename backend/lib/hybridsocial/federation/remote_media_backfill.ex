@@ -16,6 +16,7 @@ defmodule Hybridsocial.Federation.RemoteMediaBackfill do
   require Logger
 
   alias Hybridsocial.Accounts.Identity
+  alias Hybridsocial.Content.MarkdownRenderer.ScrubberStored
   alias Hybridsocial.Federation.ActivityMapper
   alias Hybridsocial.Media.MediaFile
   alias Hybridsocial.Repo
@@ -78,5 +79,48 @@ defmodule Hybridsocial.Federation.RemoteMediaBackfill do
         acc
       end
     end)
+  end
+
+  @doc """
+  Sanitize the HTML of every stored post and revision. Remote HTML used to be
+  stored as sent, scripts included. Local posts are covered too: an edit could
+  once carry client-written HTML. HTML we rendered ourselves comes out unchanged.
+
+  Walks by id in batches, so it can be stopped and run again.
+  """
+  def scrub_stored_html(batch_size \\ 500) do
+    Enum.sum_by(["posts", "post_revisions"], &scrub_table(&1, nil, batch_size, 0))
+  end
+
+  defp scrub_table(table, last_id, batch_size, changed) do
+    rows =
+      from(r in table,
+        where: like(r.content_html, "%<%"),
+        order_by: r.id,
+        limit: ^batch_size,
+        select: {r.id, r.content_html}
+      )
+      |> then(&if(last_id, do: where(&1, [r], r.id > ^last_id), else: &1))
+      |> Repo.all(timeout: :infinity)
+
+    case List.last(rows) do
+      nil ->
+        changed
+
+      {next_id, _} ->
+        scrub_table(table, next_id, batch_size, changed + Enum.count(rows, &scrub_row(table, &1)))
+    end
+  end
+
+  defp scrub_row(table, {id, html}) do
+    clean = ScrubberStored.sanitize(html)
+
+    if clean != html do
+      # Matching on the old HTML keeps an edit made in the meantime.
+      from(r in table, where: r.id == ^id and r.content_html == ^html)
+      |> Repo.update_all(set: [content_html: clean])
+    end
+
+    clean != html
   end
 end

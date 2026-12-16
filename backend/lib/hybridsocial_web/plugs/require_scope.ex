@@ -19,6 +19,7 @@ defmodule HybridsocialWeb.Plugs.RequireScope do
   """
   import Plug.Conn
   import Phoenix.Controller, only: [json: 2]
+  import HybridsocialWeb.Helpers.RoutePath
 
   # Granular Mastodon scopes (`read:accounts`) satisfy their parent (`read`).
   # A token holding only a narrow scope is treated as holding the family,
@@ -63,7 +64,7 @@ defmodule HybridsocialWeb.Plugs.RequireScope do
   # Any one of the returned scopes is enough. `write` covers the social
   # actions and push registration because that's how clients ask for them.
   defp required_scopes(conn) do
-    admin? = String.starts_with?(conn.request_path, "/api/v1/admin")
+    admin? = String.starts_with?(routed_path(conn), "/api/v1/admin")
     read? = conn.method in @read_methods
 
     cond do
@@ -76,11 +77,13 @@ defmodule HybridsocialWeb.Plugs.RequireScope do
     end
   end
 
-  defp push_path?(conn), do: String.starts_with?(conn.request_path, "/api/v1/push")
+  defp push_path?(conn), do: String.starts_with?(routed_path(conn), "/api/v1/push")
 
   defp follow_path?(conn) do
-    String.starts_with?(conn.request_path, "/api/v1/accounts/") and
-      String.ends_with?(conn.request_path, ["/follow", "/unfollow"])
+    path = routed_path(conn)
+
+    String.starts_with?(path, "/api/v1/accounts/") and
+      String.ends_with?(path, ["/follow", "/unfollow"])
   end
 
   defp holds_scope?(scopes, required) do

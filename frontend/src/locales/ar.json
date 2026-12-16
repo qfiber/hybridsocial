@@ -939,6 +939,7 @@
   "error.sudo.otp_required": "رمز التحقق بخطوتين مطلوب",
   "error.sudo.failed": "تعذّر فتح صلاحيات الإدارة. حاول مرة أخرى.",
   "error.2fa.invalid_code": "رمز التحقق بخطوتين غير صالح. تحقّق منه وحاول مرة أخرى.",
+  "error.2fa.login_expired": "انتهت مهلة تسجيل الدخول. أدخل كلمة المرور مرة أخرى.",
   "error.2fa.setup_failed": "فشل إعداد التحقق بخطوتين",
   "error.2fa.verify_failed": "فشل التحقق من رمز التحقق بخطوتين",
   "error.2fa.disable_failed": "فشل تعطيل التحقق بخطوتين",

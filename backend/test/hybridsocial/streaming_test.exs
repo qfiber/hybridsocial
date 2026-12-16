@@ -43,6 +43,26 @@ defmodule Hybridsocial.StreamingTest do
       assert_receive %{event: "update", payload: ^post}
     end
 
+    test "only public posts reach a hashtag stream", %{identity: identity} do
+      Phoenix.PubSub.subscribe(Hybridsocial.PubSub, "hashtag:leaktest")
+
+      post = %{
+        id: "p",
+        visibility: "public",
+        account_id: identity.id,
+        tags: [%{name: "leaktest"}]
+      }
+
+      for visibility <- ["unlisted", "followers", "direct", "list", "group"] do
+        Streaming.broadcast_post(%{post | visibility: visibility})
+      end
+
+      refute_receive %{event: "update"}, 50
+
+      Streaming.broadcast_post(post)
+      assert_receive %{event: "update", payload: ^post}
+    end
+
     test "broadcasts post to group topic", %{identity: identity} do
       Phoenix.PubSub.subscribe(Hybridsocial.PubSub, "group:group-1")
 

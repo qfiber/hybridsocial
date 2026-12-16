@@ -272,4 +272,36 @@ defmodule HybridsocialWeb.Api.V1.PageControllerTest do
       assert json_response(conn, 403)
     end
   end
+
+  describe "GET /api/v1/pages/:id/statuses" do
+    test "shows followers-only posts to followers only", %{conn: conn} do
+      owner = create_user("pc_leak1", "pc_leak1@example.com")
+      stranger = create_user("pc_leak2", "pc_leak2@example.com")
+      follower = create_user("pc_leak3", "pc_leak3@example.com")
+      page = create_test_page(owner, "leak_pg")
+      {:ok, _} = Hybridsocial.Social.follow(follower.id, page.id)
+
+      for visibility <- ["public", "followers"] do
+        {:ok, _} =
+          Hybridsocial.Social.Posts.create_post(page.id, %{
+            "content" => visibility,
+            "visibility" => visibility,
+            "page_id" => page.id
+          })
+      end
+
+      seen = fn conn ->
+        conn
+        |> get("/api/v1/pages/#{page.id}/statuses")
+        |> json_response(200)
+        |> then(&(&1["data"] || &1))
+        |> Enum.map(& &1["content"])
+        |> Enum.sort()
+      end
+
+      assert seen.(conn) == ["public"]
+      assert seen.(auth_conn(conn, stranger)) == ["public"]
+      assert seen.(auth_conn(conn, follower)) == ["followers", "public"]
+    end
+  end
 end

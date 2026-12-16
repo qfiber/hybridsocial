@@ -20,7 +20,8 @@ defmodule Hybridsocial.Streaming do
     unless hidden?, do: maybe_broadcast_public(event, visibility)
     maybe_broadcast_author_and_followers(event, author_id_from(post), visibility)
     maybe_broadcast_group(event, post[:group_id] || post["group_id"])
-    unless hidden?, do: broadcast_tags(event, tags)
+    # Anyone can open a hashtag stream. Same rule as the hashtag timeline.
+    if visibility == "public" and not hidden?, do: broadcast_tags(event, tags)
 
     :ok
   end

@@ -52,6 +52,20 @@ defmodule HybridsocialWeb.Plugs.RateLimiterTest do
       assert response["error"] == "rate_limit.exceeded"
     end
 
+    test "counts every spelling of a path as the same endpoint" do
+      Hybridsocial.Config.set("rate_limit_2fa", 2)
+
+      call = fn path ->
+        Phoenix.ConnTest.build_conn(:post, path)
+        |> Map.put(:remote_ip, {10, 0, 0, 77})
+        |> RateLimiter.call([])
+      end
+
+      refute call.("/api/v1/auth/2fa/login").halted
+      refute call.("/api/v1/auth//2fa/login/").halted
+      assert call.("/api/v1/auth/2fa/%6cogin").halted
+    end
+
     test "includes Retry-After header when rate limited", %{conn: conn} do
       for _ <- 1..6 do
         conn

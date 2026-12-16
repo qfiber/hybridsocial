@@ -183,6 +183,19 @@ defmodule Hybridsocial.Social.PostsTest do
       assert edited.content_html =~ "<h1"
       assert edited.content_html == created.content_html
     end
+
+    test "never takes HTML from the client" do
+      identity = create_user("htmledit", "htmledit@test.com")
+      {:ok, created} = Posts.create_post(identity.id, %{"content" => "hi"})
+
+      {:ok, edited} =
+        Posts.edit_post(created.id, identity.id, %{
+          "sensitive" => true,
+          "content_html" => "<img src=x onerror=alert(1)>"
+        })
+
+      assert edited.content_html == created.content_html
+    end
   end
 
   describe "delete_post/2" do

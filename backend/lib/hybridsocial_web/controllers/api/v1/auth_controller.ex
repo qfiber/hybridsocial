@@ -5,6 +5,10 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
   alias Hybridsocial.Auth
   alias Hybridsocial.Moderation
 
+  @otp_token_namespace "login otp pending"
+  # The website's prompt gives 60 seconds; this leaves room for slower clients.
+  @otp_token_max_age 300
+
   def register(conn, params) do
     case Accounts.register_user(params) do
       {:ok, identity} ->
@@ -128,7 +132,13 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
       {:error, :otp_required, identity_id} ->
         conn
         |> put_status(:ok)
-        |> json(%{otp_required: true, identity_id: identity_id})
+        |> json(%{
+          otp_required: true,
+          identity_id: identity_id,
+          # Proof that the password was right, for the second step.
+          otp_token:
+            Phoenix.Token.sign(HybridsocialWeb.Endpoint, @otp_token_namespace, identity_id)
+        })
 
       {:error, :invalid_credentials} ->
         Moderation.log(nil, "auth.login_failed", nil, nil, %{email: email}, get_client_ip(conn))
@@ -440,7 +450,25 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
     end
   end
 
-  def login_with_otp(conn, %{"identity_id" => identity_id, "code" => code}) do
+  def login_with_otp(conn, %{"otp_token" => otp_token, "code" => code}) do
+    case Phoenix.Token.verify(HybridsocialWeb.Endpoint, @otp_token_namespace, otp_token,
+           max_age: @otp_token_max_age
+         ) do
+      {:ok, identity_id} ->
+        finish_otp_login(conn, identity_id, code)
+
+      {:error, _} ->
+        conn
+        |> put_status(:unauthorized)
+        |> json(%{error: "2fa.login_expired"})
+    end
+  end
+
+  def login_with_otp(conn, _params) do
+    conn |> put_status(:bad_request) |> json(%{error: "2fa.login_expired"})
+  end
+
+  defp finish_otp_login(conn, identity_id, code) do
     session_info = get_session_info(conn)
 
     case Auth.login_with_otp_session(identity_id, code, session_info) do
@@ -463,6 +491,11 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
         conn
         |> put_status(:unauthorized)
         |> json(%{error: "2fa.invalid_code"})
+
+      {:error, :too_many_attempts} ->
+        conn
+        |> put_status(:too_many_requests)
+        |> json(%{error: "rate_limit.exceeded"})
 
       {:error, :email_not_confirmed, ident_id} ->
         conn
@@ -802,6 +835,11 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
       {:error, :challenge_expired} ->
         conn |> put_status(:unprocessable_entity) |> json(%{error: "webauthn.challenge_expired"})
 
+      {:error, :invalid_response} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{error: "webauthn.registration_failed"})
+
       {:error, changeset} ->
         conn
         |> put_status(:unprocessable_entity)
@@ -827,6 +865,9 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
 
       {:error, :credential_not_found} ->
         conn |> put_status(:not_found) |> json(%{error: "webauthn.credential_not_found"})
+
+      {:error, _} ->
+        conn |> put_status(:unauthorized) |> json(%{error: "webauthn.verification_failed"})
     end
   end
 
@@ -911,47 +952,48 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
 
       user ->
         identity_id = user.identity_id
-        credential_id = params["credential_id"] || params["id"]
 
-        case Webauthn.verify_authentication(identity_id, %{
-               "credential_id" => credential_id,
-               "sign_count" => params["sign_count"]
-             }) do
-          {:ok, _cred} ->
-            # Issue tokens — same as normal login
-            ip = to_string(:inet_parse.ntoa(conn.remote_ip))
-            ua = Plug.Conn.get_req_header(conn, "user-agent") |> List.first() || ""
-            session_info = %{ip_address: ip, user_agent: ua}
+        with {:ok, _cred} <- Webauthn.verify_authentication(identity_id, params),
+             :ok <- Accounts.check_may_sign_in(user) do
+          # Issue tokens — same as normal login
+          ip = to_string(:inet_parse.ntoa(conn.remote_ip))
+          ua = Plug.Conn.get_req_header(conn, "user-agent") |> List.first() || ""
+          session_info = %{ip_address: ip, user_agent: ua}
 
-            # Preload user with identity for token issuing
-            user_with_identity = Hybridsocial.Repo.preload(user, :identity)
+          # Preload user with identity for token issuing
+          user_with_identity = Hybridsocial.Repo.preload(user, :identity)
 
-            case Hybridsocial.Auth.issue_tokens(user_with_identity, session_info) do
-              {:ok, tokens} ->
-                # Update last login
-                user
-                |> Ecto.Changeset.change(
-                  last_login_at: DateTime.utc_now() |> DateTime.truncate(:microsecond)
-                )
-                |> Hybridsocial.Repo.update()
+          case Hybridsocial.Auth.issue_tokens(user_with_identity, session_info) do
+            {:ok, tokens} ->
+              # Update last login
+              user
+              |> Ecto.Changeset.change(
+                last_login_at: DateTime.utc_now() |> DateTime.truncate(:microsecond)
+              )
+              |> Hybridsocial.Repo.update()
 
-                conn
-                |> set_auth_cookies(tokens)
-                |> put_status(:ok)
-                |> json(%{
-                  access_token: tokens.access_token,
-                  refresh_token: tokens.refresh_token,
-                  expires_in: tokens.expires_in,
-                  token_type: "Bearer",
-                  identity_id: identity_id
-                })
+              conn
+              |> set_auth_cookies(tokens)
+              |> put_status(:ok)
+              |> json(%{
+                access_token: tokens.access_token,
+                refresh_token: tokens.refresh_token,
+                expires_in: tokens.expires_in,
+                token_type: "Bearer",
+                identity_id: identity_id
+              })
 
-              {:error, _} ->
-                conn |> put_status(:internal_server_error) |> json(%{error: "auth.token_failed"})
-            end
-
+            {:error, _} ->
+              conn |> put_status(:internal_server_error) |> json(%{error: "auth.token_failed"})
+          end
+        else
           {:error, :challenge_expired} ->
             conn |> put_status(:unauthorized) |> json(%{error: "webauthn.challenge_expired"})
+
+          {:error, :email_not_confirmed, ident_id} ->
+            conn
+            |> put_status(:forbidden)
+            |> json(%{error: "auth.email_not_confirmed", identity_id: ident_id})
 
           {:error, _} ->
             conn |> put_status(:unauthorized) |> json(%{error: "auth.invalid_credentials"})

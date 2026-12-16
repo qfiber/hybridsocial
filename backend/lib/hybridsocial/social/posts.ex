@@ -755,8 +755,9 @@ defmodule Hybridsocial.Social.Posts do
             level = resolve_markdown_level(attrs, limits)
             Map.put(attrs, "content_html", maybe_render_content_html(content, level))
 
+          # `attrs` are the raw request params: never take HTML from the client.
           _ ->
-            attrs
+            Map.delete(attrs, "content_html")
         end
 
       revision_number = get_next_revision_number(post_id)

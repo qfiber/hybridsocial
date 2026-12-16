@@ -11,6 +11,7 @@ defmodule HybridsocialWeb.Plugs.RateLimiter do
   """
   import Plug.Conn
   import Phoenix.Controller, only: [json: 2]
+  import HybridsocialWeb.Helpers.RoutePath
 
   alias Hybridsocial.Cache
 
@@ -22,7 +23,7 @@ defmodule HybridsocialWeb.Plugs.RateLimiter do
       {limit, window_seconds} = get_limit(conn)
       window = current_window(window_seconds)
 
-      case check_rate(identifier, conn.request_path, window, window_seconds, limit) do
+      case check_rate(identifier, routed_path(conn), window, window_seconds, limit) do
         :ok ->
           conn
 
@@ -63,7 +64,7 @@ defmodule HybridsocialWeb.Plugs.RateLimiter do
   defp get_limit(conn) do
     alias Hybridsocial.Config
 
-    case conn.request_path do
+    case routed_path(conn) do
       path when path in ["/api/v1/auth/password/reset", "/api/v1/auth/password/change"] ->
         {Config.get("rate_limit_password_reset", 5), 3600}
 
@@ -86,7 +87,7 @@ defmodule HybridsocialWeb.Plugs.RateLimiter do
       # no user yet), so it gets its own per-IP ceiling instead of sharing the
       # anonymous browsing bucket. Only the POST — listing your own apps is a
       # normal authenticated read.
-      path when path in ["/api/v1/apps", "/api/v1/apps/"] and conn.method == "POST" ->
+      "/api/v1/apps" when conn.method == "POST" ->
         {Config.get("rate_limit_app_registration", 10), 3600}
 
       "/oauth/token" ->

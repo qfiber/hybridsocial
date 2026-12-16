@@ -3,6 +3,8 @@ defmodule Hybridsocial.Federation.ActivityMapper do
   Maps ActivityPub objects to internal model attributes.
   """
 
+  alias Hybridsocial.Content.MarkdownRenderer.ScrubberStored
+
   @emoji_map %{
     "❤️" => "love",
     "❤" => "love",
@@ -76,13 +78,12 @@ defmodule Hybridsocial.Federation.ActivityMapper do
     # our media proxy. Plaintext is derived from the ORIGINAL html (before
     # stripping) so this change leaves the plaintext column untouched.
     raw_content = ap_object["content"]
-    raw_html = strip_inline_images(raw_content)
     plaintext = Hybridsocial.Content.HtmlStripper.to_plaintext(raw_content)
 
     attrs = %{
       "ap_id" => ap_object["id"],
       "content" => plaintext,
-      "content_html" => raw_html,
+      "content_html" => remote_html(raw_content),
       "post_type" => post_type,
       "visibility" => visibility,
       "sensitive" => ap_object["sensitive"] || false,
@@ -159,6 +160,17 @@ defmodule Hybridsocial.Federation.ActivityMapper do
   end
 
   def resolve_remote_content_type(_media_type, _url), do: "application/octet-stream"
+
+  @doc """
+  The HTML we may store and show for a remote post's `content`. Peers can put
+  anything in there and the website renders it as markup, so every path that
+  stores a remote post must go through here.
+  """
+  def remote_html(content) when is_binary(content) do
+    content |> ScrubberStored.sanitize() |> strip_inline_images()
+  end
+
+  def remote_html(_), do: nil
 
   @doc """
   Strips inline `<img>` tags from remote post HTML. Peers such as

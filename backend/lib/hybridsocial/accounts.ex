@@ -580,6 +580,20 @@ defmodule Hybridsocial.Accounts do
     end
   end
 
+  @doc "The same gates as `authenticate_user/2`, for a login without a password."
+  def check_may_sign_in(%User{identity: identity} = user) do
+    cond do
+      identity.is_suspended -> {:error, :account_suspended}
+      identity.deleted_at -> {:error, :account_deleted}
+      unconfirmed?(user) -> {:error, :email_not_confirmed, user.identity_id}
+      true -> :ok
+    end
+  end
+
+  defp unconfirmed?(user) do
+    is_nil(user.confirmed_at) and Hybridsocial.Config.require_email_confirmation?()
+  end
+
   # --- Email confirmation ---
 
   @doc """

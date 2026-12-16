@@ -216,4 +216,29 @@ defmodule HybridsocialWeb.Api.V1.ListControllerTest do
       assert members == []
     end
   end
+
+  test "putting someone on a list doesn't show you their private posts" do
+    author = create_user("lc_leak1", "lc_leak1@example.com")
+    viewer = create_user("lc_leak2", "lc_leak2@example.com")
+    {:ok, list} = Hybridsocial.Social.Lists.create_list(viewer.id, "Watch")
+    {:ok, _} = Hybridsocial.Social.Lists.add_to_list(list.id, viewer.id, author.id)
+
+    for visibility <- ["public", "followers", "direct"] do
+      {:ok, _} =
+        Hybridsocial.Social.Posts.create_post(author.id, %{
+          "content" => visibility,
+          "visibility" => visibility
+        })
+    end
+
+    contents = fn ->
+      {:ok, posts} = Hybridsocial.Feeds.list_timeline(list.id, viewer.id)
+      posts |> Enum.map(& &1.content) |> Enum.sort()
+    end
+
+    assert contents.() == ["public"]
+
+    {:ok, _} = Hybridsocial.Social.follow(viewer.id, author.id)
+    assert contents.() == ["followers", "public"]
+  end
 end

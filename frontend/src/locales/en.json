@@ -405,6 +405,7 @@
   "error.sudo.otp_required": "Two-factor code is required",
   "error.sudo.failed": "Could not unlock admin access. Please try again.",
   "error.2fa.invalid_code": "Invalid two-factor code. Please check and try again.",
+  "error.2fa.login_expired": "Your sign-in timed out. Please enter your password again.",
   "error.2fa.setup_failed": "Failed to set up two-factor authentication",
   "error.2fa.verify_failed": "Failed to verify two-factor code",
   "error.2fa.disable_failed": "Failed to disable two-factor authentication",

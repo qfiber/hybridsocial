@@ -6,7 +6,8 @@ defmodule HybridsocialWeb.MediaProxyControllerTest do
   alias Hybridsocial.Config
   alias Hybridsocial.Media.MediaProxy
 
-  @remote "https://media.example/files/cat.png"
+  # A public address rather than a name, so the host check needs no DNS.
+  @remote "https://203.0.113.10/files/cat.png"
   @body "PNG-LIKE-BYTES"
 
   setup do
@@ -113,6 +114,62 @@ defmodule HybridsocialWeb.MediaProxyControllerTest do
     assert response(get(build_conn(), proxy_path()), 200) == @body
   end
 
+  describe "what it refuses to fetch" do
+    setup do
+      Config.set("media_proxy_cache_enabled", false)
+      :ok
+    end
+
+    test "anything, when the proxy is off", %{conn: conn} do
+      path = proxy_path()
+      Config.set("media_proxy_enabled", false)
+      assert json_response(get(conn, path), 404)
+    end
+
+    test "a URL signed with the key that used to be the default", %{conn: conn} do
+      encoded = Base.url_encode64("http://127.0.0.1:9200/", padding: false)
+
+      for data <- [encoded, "media_proxy:" <> encoded] do
+        signature =
+          :crypto.mac(:hmac, :sha256, "default-secret-change-me", data)
+          |> Base.url_encode64(padding: false)
+
+        assert json_response(get(conn, "/proxy/media/#{signature}/#{encoded}"), 403)
+      end
+    end
+
+    test "internal addresses, directly or through a redirect", %{conn: conn} do
+      internal = "http://169.254.169.254/latest" |> MediaProxy.url() |> URI.parse()
+      assert json_response(get(conn, internal.path), 403)
+
+      Req.Test.stub(__MODULE__, fn conn ->
+        conn
+        |> Plug.Conn.put_resp_header("location", "http://10.0.0.5:9200/")
+        |> Plug.Conn.send_resp(302, "")
+      end)
+
+      assert json_response(get(conn, proxy_path()), 403)
+    end
+  end
+
+  test "follows a relative redirect over http, naming the host it was asked for", %{conn: conn} do
+    Config.set("media_proxy_cache_enabled", false)
+
+    Req.Test.stub(__MODULE__, fn
+      %{request_path: "/old.png"} = conn ->
+        conn |> Plug.Conn.put_resp_header("location", "/new.png") |> Plug.Conn.send_resp(301, "")
+
+      %{request_path: "/new.png"} = conn ->
+        assert Plug.Conn.get_req_header(conn, "host") == ["203.0.113.10:8080"]
+        Plug.Conn.send_resp(conn, 200, @body)
+    end)
+
+    path =
+      "http://203.0.113.10:8080/old.png" |> MediaProxy.url() |> URI.parse() |> Map.get(:path)
+
+    assert response(get(conn, path), 200) == @body
+  end
+
   describe "when the origin refuses or fails" do
     setup do
       Config.set("media_proxy_cache_enabled", true)
@@ -139,7 +196,7 @@ defmodule HybridsocialWeb.MediaProxyControllerTest do
 
     test "titles the placeholder by media kind", %{conn: conn} do
       path =
-        "https://media.example/files/clip.mp4"
+        "https://203.0.113.10/files/clip.mp4"
         |> MediaProxy.url()
         |> URI.parse()
         |> Map.get(:path)

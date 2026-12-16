@@ -17,7 +17,14 @@ defmodule Hybridsocial.Security.UrlValidator do
     # 169.254.0.0/16 (link-local / cloud metadata)
     {169, 254, 0, 0, 16},
     # 0.0.0.0/8
-    {0, 0, 0, 0, 8}
+    {0, 0, 0, 0, 8},
+    # 100.64.0.0/10 (carrier NAT, also used by VPNs and some clouds' metadata)
+    {100, 64, 0, 0, 10},
+    # 192.0.0.0/24, 198.18.0.0/15 (reserved, benchmarking)
+    {192, 0, 0, 0, 24},
+    {198, 18, 0, 0, 15},
+    # 224.0.0.0/3 (multicast, reserved, broadcast)
+    {224, 0, 0, 0, 3}
   ]
 
   @blocked_hosts ["localhost", "localhost.localdomain", "[::1]", "metadata.google.internal"]
@@ -26,18 +33,25 @@ defmodule Hybridsocial.Security.UrlValidator do
   Validates a URL is safe for server-side fetching.
   Returns :ok or {:error, reason}.
   """
-  def validate(url) when is_binary(url) do
+  def validate(url) do
+    with {:ok, _ip} <- resolve(url), do: :ok
+  end
+
+  @doc """
+  Like `validate/1`, but returns the address that was checked, for a caller that
+  connects to it directly: a second DNS lookup could answer something else.
+  """
+  def resolve(url) when is_binary(url) do
     uri = URI.parse(url)
 
     with :ok <- validate_scheme(uri),
          :ok <- validate_host(uri),
-         :ok <- validate_port(uri),
-         :ok <- validate_not_private(uri.host) do
-      :ok
+         :ok <- validate_port(uri) do
+      public_ip(uri.host)
     end
   end
 
-  def validate(_), do: {:error, :invalid_url}
+  def resolve(_), do: {:error, :invalid_url}
 
   @doc "Validates a domain string (not a full URL)."
   def validate_domain(domain) when is_binary(domain) do
@@ -66,13 +80,13 @@ defmodule Hybridsocial.Security.UrlValidator do
   defp validate_port(%URI{port: port}) when port > 0 and port < 65536, do: :ok
   defp validate_port(_), do: {:error, :invalid_port}
 
-  defp validate_not_private(host) do
+  defp public_ip(host) do
     case resolve_to_ip(host) do
       {:ok, ip_tuple} ->
         if private_ip?(ip_tuple) do
           {:error, :private_ip}
         else
-          :ok
+          {:ok, ip_tuple}
         end
 
       {:error, _} ->
@@ -96,7 +110,11 @@ defmodule Hybridsocial.Security.UrlValidator do
     end
   end
 
-  defp private_ip?(ip_tuple) when is_tuple(ip_tuple) do
+  # Names are only looked up as IPv4, so an IPv6 address here was typed into the
+  # URL. Refuse it rather than keep a second table of private ranges.
+  defp private_ip?(ip_tuple) when tuple_size(ip_tuple) != 4, do: true
+
+  defp private_ip?(ip_tuple) do
     Enum.any?(@private_ranges, fn {a, b, c, d, prefix_len} ->
       ip_in_range?(ip_tuple, {a, b, c, d}, prefix_len)
     end)

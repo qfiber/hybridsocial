@@ -59,6 +59,17 @@ defmodule HybridsocialWeb.Api.V1.StreamingControllerTest do
     end
   end
 
+  test "a private group's stream is for its members", %{conn: conn} do
+    owner = create_user("sgowner", "sgowner@test.com")
+    create_user("sgoutsider", "sgoutsider@test.com")
+
+    {:ok, group} =
+      Hybridsocial.Groups.create_group(owner.id, %{"name" => "Quiet", "visibility" => "private"})
+
+    conn = conn |> login("sgoutsider@test.com") |> get("/api/v1/streaming/group/#{group.id}")
+    assert json_response(conn, 403)
+  end
+
   describe "authenticated streaming" do
     setup %{conn: conn} do
       identity = create_user("streamuser", "streamuser@test.com")

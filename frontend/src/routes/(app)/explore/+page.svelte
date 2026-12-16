@@ -253,8 +253,8 @@
                 <div class="account-info">
                   <span class="account-name"><DisplayName name={account.display_name || account.acct || account.handle} emojis={account.emojis} /></span>
                   <span class="account-handle">@{account.acct || account.handle}</span>
-                  {#if account.bio}
-                    <p class="account-bio">{@html account.bio}</p>
+                  {#if account.bio_html}
+                    <p class="account-bio">{@html account.bio_html}</p>
                   {/if}
                 </div>
               </a>

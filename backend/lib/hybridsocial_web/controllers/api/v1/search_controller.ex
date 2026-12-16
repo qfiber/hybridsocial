@@ -290,6 +290,7 @@ defmodule HybridsocialWeb.Api.V1.SearchController do
       avatar_url: HybridsocialWeb.Helpers.Account.remote_image(identity.avatar_url),
       header_url: HybridsocialWeb.Helpers.Account.remote_image(identity.header_url),
       bio: identity.bio,
+      bio_html: Hybridsocial.Accounts.bio_html(identity),
       url: identity.ap_actor_url
     }
   end

@@ -10,6 +10,7 @@ defmodule HybridsocialWeb.MediaProxyController do
   alias Hybridsocial.Media.MediaProxyCache
   alias Hybridsocial.Media.PlaceholderSvg
   alias Hybridsocial.Repo
+  alias Hybridsocial.Security.UrlValidator
 
   require Logger
 
@@ -26,6 +27,7 @@ defmodule HybridsocialWeb.MediaProxyController do
 
   # Hard caps for an upstream fetch.
   @fetch_timeout_ms 5_000
+  @max_redirects 3
 
   # Max bytes for a single proxied remote fetch. Runtime-configurable and
   # defaults to the platform's video upload ceiling (100 MB) so a remote
@@ -44,8 +46,8 @@ defmodule HybridsocialWeb.MediaProxyController do
   @doc "Proxy a remote media URL through the local server."
   # sobelow_skip ["XSS.SendResp", "Traversal.SendFile"]
   def show(conn, %{"signature" => signature, "encoded_url" => encoded_url}) do
-    with {:ok, remote_url} <- MediaProxy.verify_url(signature, encoded_url),
-         :ok <- validate_remote_url(remote_url),
+    with :ok <- check_enabled(),
+         {:ok, remote_url} <- MediaProxy.verify_url(signature, encoded_url),
          :ok <- check_instance_policy(remote_url) do
       # Kept for the error path: a refused fetch is answered with a
       # placeholder titled for the media kind (see handle_error/2).
@@ -70,6 +72,8 @@ defmodule HybridsocialWeb.MediaProxyController do
       {:error, reason} -> handle_error(conn, reason)
     end
   end
+
+  defp check_enabled, do: if(MediaProxy.enabled?(), do: :ok, else: {:error, :disabled})
 
   # sobelow_skip ["Traversal.SendFile"]
   defp serve_and_cache(conn, remote_url) do
@@ -231,20 +235,7 @@ defmodule HybridsocialWeb.MediaProxyController do
       end
 
       result =
-        case [
-               method: :get,
-               url: url,
-               headers: headers,
-               redirect: true,
-               max_redirects: 3,
-               receive_timeout: @fetch_timeout_ms,
-               connect_options: [timeout: @fetch_timeout_ms],
-               decode_body: false,
-               retry: false,
-               into: collector
-             ]
-             |> Keyword.merge(req_test_options())
-             |> Req.request() do
+        case fetch(url, headers, collector, @max_redirects) do
           {:ok, resp} ->
             cond do
               resp.status not in 200..299 ->
@@ -265,12 +256,63 @@ defmodule HybridsocialWeb.MediaProxyController do
                  }}
             end
 
-          {:error, exception} ->
-            {:error, Map.get(exception, :reason, exception)}
+          {:error, %{reason: reason}} ->
+            {:error, reason}
+
+          {:error, reason} ->
+            {:error, reason}
         end
 
       File.close(file)
       finalize_stream(result, tmp_path)
+    end
+  end
+
+  # Follows redirects itself so that every hop is checked: the URL comes from a
+  # remote post, and an allowed host may redirect to one inside our network.
+  defp fetch(url, headers, collector, redirects_left) do
+    with {:ok, ip} <- UrlValidator.resolve(url),
+         {:ok, resp} <-
+           [
+             method: :get,
+             redirect: false,
+             receive_timeout: @fetch_timeout_ms,
+             connect_options: [timeout: @fetch_timeout_ms],
+             decode_body: false,
+             retry: false,
+             into: collector
+           ]
+           |> Keyword.merge(pin_address(url, ip, headers))
+           |> Keyword.merge(req_test_options())
+           |> Req.request() do
+      case resp.status in [301, 302, 303, 307, 308] && Req.Response.get_header(resp, "location") do
+        [location | _] when redirects_left > 0 ->
+          url
+          |> URI.merge(location)
+          |> URI.to_string()
+          |> fetch(headers, collector, redirects_left - 1)
+
+        _ ->
+          {:ok, resp}
+      end
+    end
+  end
+
+  # Over http, connect to the address we just checked: the name could resolve to
+  # an internal one by now. Over https the certificate check covers that, since
+  # an internal service has no certificate for the remote name.
+  defp pin_address(url, ip, headers) do
+    case URI.parse(url) do
+      %URI{scheme: "http", host: host, port: port} = uri ->
+        host_header = if port == 80, do: host, else: "#{host}:#{port}"
+
+        [
+          url: %{uri | host: ip |> :inet.ntoa() |> to_string(), authority: nil},
+          headers: [{"Host", host_header} | headers]
+        ]
+
+      _ ->
+        [url: url, headers: headers]
     end
   end
 
@@ -358,7 +400,12 @@ defmodule HybridsocialWeb.MediaProxyController do
   defp handle_error(conn, :invalid_url),
     do: conn |> put_status(400) |> json(%{error: "Invalid URL"})
 
-  defp handle_error(conn, :private_host),
+  defp handle_error(conn, :disabled),
+    do: conn |> put_status(404) |> json(%{error: "Not found"})
+
+  defp handle_error(conn, :invalid_scheme), do: handle_error(conn, :invalid_url)
+
+  defp handle_error(conn, reason) when reason in [:private_ip, :blocked_host],
     do: conn |> put_status(403) |> json(%{error: "Forbidden"})
 
   defp handle_error(conn, :instance_blocked),
@@ -456,24 +503,6 @@ defmodule HybridsocialWeb.MediaProxyController do
     end
   end
 
-  defp validate_remote_url(url) do
-    uri = URI.parse(url)
-
-    cond do
-      uri.scheme not in ["http", "https"] ->
-        {:error, :invalid_url}
-
-      is_nil(uri.host) or uri.host == "" ->
-        {:error, :invalid_url}
-
-      private_host?(uri.host) ->
-        {:error, :private_host}
-
-      true ->
-        :ok
-    end
-  end
-
   defp sanitize_content_type(content_type) when is_binary(content_type) do
     base = content_type |> String.split(";", parts: 2) |> hd() |> String.downcase()
 
@@ -485,11 +514,4 @@ defmodule HybridsocialWeb.MediaProxyController do
   end
 
   defp sanitize_content_type(_), do: "application/octet-stream"
-
-  defp private_host?(host) do
-    host in ["localhost", "127.0.0.1", "::1", "0.0.0.0"] or
-      String.starts_with?(host, "10.") or
-      String.starts_with?(host, "192.168.") or
-      Regex.match?(~r/^172\.(1[6-9]|2[0-9]|3[01])\./, host)
-  end
 end
