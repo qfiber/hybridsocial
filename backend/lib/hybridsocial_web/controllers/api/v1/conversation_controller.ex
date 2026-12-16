@@ -7,6 +7,8 @@ defmodule HybridsocialWeb.Api.V1.ConversationController do
   alias HybridsocialWeb.Serializers.PostSerializer
   import HybridsocialWeb.Helpers.Pagination, only: [clamp_limit: 1]
 
+  plug HybridsocialWeb.Plugs.Idempotency when action == :send_message
+
   # GET /api/v1/conversations
   def index(conn, params) do
     identity = conn.assigns.current_identity
@@ -127,6 +129,13 @@ defmodule HybridsocialWeb.Api.V1.ConversationController do
   end
 
   # POST /api/v1/conversations/:id/messages
+  def send_message(%{assigns: %{already_created_id: id}} = conn, _params) do
+    case Repo.get(Messaging.Message, id) do
+      %{deleted_at: nil} = message -> render_sent(conn, Messaging.decrypt_message(message))
+      _ -> conn |> put_status(:gone) |> json(%{error: "message.deleted"})
+    end
+  end
+
   def send_message(conn, %{"id" => conversation_id} = params) do
     identity = conn.assigns.current_identity
 
@@ -147,11 +156,7 @@ defmodule HybridsocialWeb.Api.V1.ConversationController do
 
     case Messaging.send_message(conversation_id, identity.id, attrs) do
       {:ok, message} ->
-        message = Hybridsocial.Repo.preload(message, [:sender, :media])
-
-        conn
-        |> put_status(:created)
-        |> json(serialize_message(message, identity.id))
+        conn |> assign(:created_id, message.id) |> render_sent(message)
 
       {:error, :not_found} ->
         conn |> put_status(:not_found) |> json(%{error: "conversation.not_found"})
@@ -177,6 +182,14 @@ defmodule HybridsocialWeb.Api.V1.ConversationController do
         |> put_status(:unprocessable_entity)
         |> json(%{error: "message.failed", detail: inspect(reason)})
     end
+  end
+
+  defp render_sent(conn, message) do
+    message = Repo.preload(message, [:sender, :media])
+
+    conn
+    |> put_status(:created)
+    |> json(serialize_message(message, conn.assigns.current_identity.id))
   end
 
   # GET /api/v1/conversations/:id/messages

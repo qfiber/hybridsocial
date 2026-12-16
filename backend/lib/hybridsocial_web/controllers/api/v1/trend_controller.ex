@@ -47,11 +47,20 @@ defmodule HybridsocialWeb.Api.V1.TrendController do
   end
 
   # GET /api/v1/trends/links
-  def links(conn, _params) do
+  def links(conn, params) do
     with_access(conn, fn ->
-      conn
-      |> put_status(:ok)
-      |> json([])
+      # Counted over posts from everywhere, like the tags above.
+      trending =
+        if TimelineAccess.local_only?(conn) do
+          []
+        else
+          Trending.get_trending_links(
+            limit: clamp_limit(Map.get(params, "limit")),
+            offset: parse_int(Map.get(params, "offset"), 0)
+          )
+        end
+
+      json(conn, Enum.map(trending, &serialize_trending_link/1))
     end)
   end
 
@@ -73,6 +82,35 @@ defmodule HybridsocialWeb.Api.V1.TrendController do
 
   defp parse_int(val, _default) when is_integer(val), do: val
   defp parse_int(_val, default), do: default
+
+  # Mastodon's Trends::Link, for which third-party apps expect every field.
+  defp serialize_trending_link(%{metadata: link, computed_at: at}) do
+    day = at |> DateTime.to_date() |> DateTime.new!(~T[00:00:00]) |> DateTime.to_unix()
+
+    %{
+      url: link["url"],
+      title: link["title"] || link["url"],
+      description: link["description"] || "",
+      type: "link",
+      author_name: "",
+      author_url: "",
+      provider_name: link["site_name"] || "",
+      provider_url: "",
+      html: "",
+      width: 0,
+      height: 0,
+      image: HybridsocialWeb.Helpers.Account.remote_image(link["image_url"]),
+      embed_url: "",
+      blurhash: nil,
+      history: [
+        %{
+          day: to_string(day),
+          accounts: to_string(link["accounts"]),
+          uses: to_string(link["uses"])
+        }
+      ]
+    }
+  end
 
   defp serialize_trending_hashtag(td) do
     # Trending stores the canonical (lowercase) tag in target_id, but

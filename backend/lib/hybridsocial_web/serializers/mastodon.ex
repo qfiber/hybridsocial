@@ -428,7 +428,9 @@ defmodule HybridsocialWeb.Serializers.Mastodon do
           characters_reserved_per_url: int(get(statuses, :characters_reserved_per_url))
         },
         media_attachments: media,
-        polls: get(config, :polls) || %{}
+        polls: get(config, :polls) || %{},
+        # Ours; other clients ignore it.
+        idempotency_keys: get(config, :idempotency_keys)
       },
       # Already emitted in Mastodon's shape by Instance.info/0.
       contact_account: get(info, :contact_account),

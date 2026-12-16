@@ -108,10 +108,17 @@ defmodule HybridsocialWeb.Federation.ForwardedActivityTest do
     assert %Post{deleted_at: nil} = Repo.get_by(Post, ap_id: @note_id)
   end
 
+  test "takes a post that was passed on as just a link", ctx do
+    serve_note(%{})
+    assert json_response(forward("Create", @note_id, ctx.private_pem), 202)
+    assert %Post{content: "the real post"} = Repo.get_by(Post, ap_id: @note_id)
+  end
+
   test "refuses a post whose origin names another author", ctx do
     serve_note(%{"attributedTo" => "https://203.0.113.10/users/mallory"})
 
-    assert json_response(forward("Create", @note_id, ctx.private_pem), 401)
+    # Accepted for processing; only asking the origin shows that it's forged.
+    assert json_response(forward("Create", @note_id, ctx.private_pem), 202)
     refute Repo.get_by(Post, ap_id: @note_id)
   end
 end

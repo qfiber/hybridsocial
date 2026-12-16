@@ -44,6 +44,9 @@ config :hybridsocial, federation_signature_check: false
 # checked back in. Tests that specifically exercise delivery flip this on.
 config :hybridsocial, federation_delivery_enabled: false
 
+# No worker runs in tests: process incoming activities within the request.
+config :hybridsocial, federation_inbox_inline: true
+
 # Tests running side by side share the cache but not the database.
 config :hybridsocial, cache_ip_bans: false
 

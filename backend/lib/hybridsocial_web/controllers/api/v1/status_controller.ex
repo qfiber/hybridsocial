@@ -16,7 +16,16 @@ defmodule HybridsocialWeb.Api.V1.StatusController do
 
   @trust_errors [:trust_links_not_allowed, :trust_dm_not_allowed]
 
+  plug HybridsocialWeb.Plugs.Idempotency when action == :create
+
   # POST /api/v1/statuses
+  def create(%{assigns: %{already_created_id: id}} = conn, _params) do
+    case Hybridsocial.Repo.get(Hybridsocial.Social.Post, id) do
+      %{deleted_at: nil} = post -> render_created(conn, post)
+      _ -> conn |> put_status(:gone) |> json(%{error: "status.deleted"})
+    end
+  end
+
   def create(conn, params) do
     identity = conn.assigns.current_identity
     # `status`, `in_reply_to_id`, `visibility: private` and the nested poll
@@ -31,11 +40,7 @@ defmodule HybridsocialWeb.Api.V1.StatusController do
          :ok <- PostRateLimit.check_post(identity, params) do
       case Posts.create_post(author_id, params, identity) do
         {:ok, post} ->
-          post = Hybridsocial.Repo.preload(post, [:identity, :quote])
-
-          conn
-          |> put_status(:created)
-          |> Compat.json(serialize_post(conn, post), :status)
+          conn |> assign(:created_id, post.id) |> render_created(post)
 
         {:error, :premium_emojis_required, shortcodes} ->
           conn
@@ -97,6 +102,11 @@ defmodule HybridsocialWeb.Api.V1.StatusController do
         |> put_status(:unprocessable_entity)
         |> json(%{error: error_key, max: max})
     end
+  end
+
+  defp render_created(conn, post) do
+    post = Hybridsocial.Repo.preload(post, [:identity, :quote])
+    conn |> put_status(:created) |> Compat.json(serialize_post(conn, post), :status)
   end
 
   @doc """

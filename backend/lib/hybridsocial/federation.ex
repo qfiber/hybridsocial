@@ -202,7 +202,8 @@ defmodule Hybridsocial.Federation do
 
     {count, _} =
       from(d in Dedup, where: d.expires_at < ^now)
-      |> Repo.delete_all()
+      # Years of them the first time, as nothing used to call this.
+      |> Repo.delete_all(timeout: :infinity)
 
     {:ok, count}
   end

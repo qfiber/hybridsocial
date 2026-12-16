@@ -63,12 +63,13 @@ defmodule Hybridsocial.Content.LinkPreviews do
   """
   def cached_preview_for_post(post) do
     case extract_urls(post.content || "") do
-      [url | _] -> cached_or_schedule(url)
+      [url | _] -> cached_preview(url)
       [] -> {:error, :no_urls}
     end
   end
 
-  defp cached_or_schedule(url) do
+  @doc "`cached_preview_for_post/1` for one link."
+  def cached_preview(url) do
     case classify_local_url(url) do
       {:local, _kind, _key} ->
         get_or_fetch(url)

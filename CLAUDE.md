@@ -133,7 +133,8 @@ Two OTP trees under `backend/lib/`:
 
 Live events (SSE feeds, WebSocket DMs) go through Phoenix PubSub, and through plain **NATS** to
 other nodes (`Hybridsocial.Streaming`). Nothing there is stored: work that must survive a restart
-is queued in Postgres, such as `federation_deliveries`, sent by `Federation.DeliveryWorker`.
+is queued in Postgres, such as `federation_deliveries` (`Federation.DeliveryWorker`) and
+`federation_inbox` (`Federation.InboxWorker`).
 
 **Periodic jobs — there is no Oban/cron.** Recurring work is a set of bare **self-ticking
 GenServers** listed in `application.ex` (started outside `:test`), each re-arming with
