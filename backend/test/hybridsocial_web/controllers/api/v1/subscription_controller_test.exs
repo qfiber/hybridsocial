@@ -17,7 +17,7 @@ defmodule HybridsocialWeb.Api.V1.SubscriptionControllerTest do
   end
 
   describe "POST /api/v1/subscriptions" do
-    test "creates a subscription", %{conn: conn} do
+    test "gives nothing without a payment", %{conn: conn} do
       identity = create_user("subtest", "subtest@test.com")
 
       conn =
@@ -25,10 +25,8 @@ defmodule HybridsocialWeb.Api.V1.SubscriptionControllerTest do
         |> auth_conn(identity)
         |> post("/api/v1/subscriptions", %{"plan" => "premium", "payment_provider" => "stripe"})
 
-      response = json_response(conn, 201)
-      assert response["plan"] == "premium"
-      assert response["status"] == "active"
-      assert response["payment_provider"] == "stripe"
+      assert json_response(conn, 402)["error"] == "subscription.payment_unavailable"
+      assert Hybridsocial.Premium.get_subscription(identity.id) == nil
     end
 
     test "returns 401 without auth", %{conn: conn} do

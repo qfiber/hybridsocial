@@ -252,14 +252,8 @@ defmodule HybridsocialWeb.Router do
     pipe_through [:api, :authenticated]
 
     post "/", MediaController, :create
-    put "/:id", MediaController, :update
-  end
-
-  # Media show (public)
-  scope "/api/v1/media", HybridsocialWeb.Api.V1 do
-    pipe_through :api
-
     get "/:id", MediaController, :show
+    put "/:id", MediaController, :update
   end
 
   # Bot-gated developer tools (authenticated)

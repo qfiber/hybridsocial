@@ -267,9 +267,36 @@ defmodule Hybridsocial.Accounts do
         Phoenix.PubSub.broadcast(Hybridsocial.PubSub, "identities", {:identity_created, identity})
         {:ok, identity}
 
+      {:error, :user, changeset, %{identity: identity}} ->
+        if hide_taken_email?(changeset) do
+          notify_email_owner(attrs["email"])
+          {:error, {:email_taken, identity}}
+        else
+          {:error, changeset}
+        end
+
       {:error, _step, reason, _} ->
         {:error, reason}
     end
+  end
+
+  # Without email confirmation the new account works at once, so its absence
+  # would show anyway: then the form may as well say why.
+  defp hide_taken_email?(%Ecto.Changeset{errors: [email: {_, opts}]}),
+    do: opts[:constraint] == :unique and Hybridsocial.Config.require_email_confirmation?()
+
+  defp hide_taken_email?(_), do: false
+
+  # Never a confirmation link, even if the account still lacks one: whoever
+  # signed up first with this address may not be its owner, and the owner would
+  # be confirming an account that someone else has the password of.
+  defp notify_email_owner(email) do
+    email
+    |> get_user_by_email()
+    |> Hybridsocial.Emails.email_already_registered_email()
+    |> Hybridsocial.Mailer.deliver()
+  rescue
+    _ -> :ok
   end
 
   @doc """
@@ -564,19 +591,11 @@ defmodule Hybridsocial.Accounts do
         {:error, :invalid_credentials}
 
       user ->
-        cond do
-          user.identity.is_suspended ->
-            {:error, :account_suspended}
-
-          user.identity.deleted_at ->
-            {:error, :account_deleted}
-
-          # The email confirmation and approval gates are in check_may_sign_in/1.
-          not Bcrypt.verify_pass(password, user.password_hash) ->
-            {:error, :invalid_credentials}
-
-          true ->
-            with :ok <- check_may_sign_in(user), do: {:ok, user}
+        # The password first: the other answers tell that the account exists.
+        if Bcrypt.verify_pass(password, user.password_hash) do
+          with :ok <- check_may_sign_in(user), do: {:ok, user}
+        else
+          {:error, :invalid_credentials}
         end
     end
   end

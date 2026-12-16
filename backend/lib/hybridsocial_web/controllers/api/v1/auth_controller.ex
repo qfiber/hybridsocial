@@ -11,6 +11,11 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
 
   def register(conn, params) do
     case Accounts.register_user(params) do
+      # Answered like a new account, so that signing up doesn't tell who has one.
+      # The address's owner gets an email about it.
+      {:error, {:email_taken, identity}} ->
+        render_registered(conn, identity)
+
       {:ok, identity} ->
         Moderation.log(
           identity.id,
@@ -28,14 +33,7 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
           created_at: identity.inserted_at
         })
 
-        conn
-        |> put_status(:created)
-        |> json(%{
-          id: identity.id,
-          handle: identity.handle,
-          display_name: identity.display_name,
-          message: "account.confirmation_required"
-        })
+        render_registered(conn, identity)
 
       {:error, :registration_closed} ->
         conn
@@ -92,6 +90,17 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
         |> put_status(:unprocessable_entity)
         |> json(%{error: "validation.failed", details: format_errors(changeset)})
     end
+  end
+
+  defp render_registered(conn, identity) do
+    conn
+    |> put_status(:created)
+    |> json(%{
+      id: identity.id,
+      handle: identity.handle,
+      display_name: identity.display_name,
+      message: "account.confirmation_required"
+    })
   end
 
   def login(conn, %{"email" => email, "password" => password} = params) do
@@ -911,40 +920,13 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
 
   # --- Passwordless Login with Security Key (public, no auth) ---
 
-  def webauthn_login_challenge(conn, %{"email" => email}) do
-    case Hybridsocial.Accounts.get_user_by_email(email) do
-      nil ->
-        # Always return a valid-looking challenge — don't reveal if email exists
-        fake_challenge = :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
-        rp_id = URI.parse(HybridsocialWeb.Endpoint.url()).host
+  def webauthn_login_challenge(conn, %{"email" => email}) when is_binary(email) do
+    user = Accounts.get_user_by_email(email)
 
-        json(conn, %{
-          challenge: fake_challenge,
-          rpId: rp_id,
-          timeout: 300_000,
-          userVerification: "preferred",
-          allowCredentials: []
-        })
-
-      user ->
-        identity_id = user.identity_id
-
-        if Webauthn.has_credentials?(identity_id) do
-          challenge = Webauthn.authentication_challenge(identity_id)
-          json(conn, challenge)
-        else
-          # No keys registered — return same shape as no-user to avoid leaking info
-          fake_challenge = :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
-          rp_id = URI.parse(HybridsocialWeb.Endpoint.url()).host
-
-          json(conn, %{
-            challenge: fake_challenge,
-            rpId: rp_id,
-            timeout: 300_000,
-            userVerification: "preferred",
-            allowCredentials: []
-          })
-        end
+    if user && Webauthn.has_credentials?(user.identity_id) do
+      json(conn, Webauthn.authentication_challenge(user.identity_id))
+    else
+      json(conn, Webauthn.decoy_challenge(email))
     end
   end
 
@@ -994,14 +976,12 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
               conn |> put_status(:internal_server_error) |> json(%{error: "auth.token_failed"})
           end
         else
-          {:error, :challenge_expired} ->
-            conn |> put_status(:unauthorized) |> json(%{error: "webauthn.challenge_expired"})
-
           {:error, :email_not_confirmed, ident_id} ->
             conn
             |> put_status(:forbidden)
             |> json(%{error: "auth.email_not_confirmed", identity_id: ident_id})
 
+          # An expired challenge too: saying so would tell that the account exists.
           {:error, _} ->
             conn |> put_status(:unauthorized) |> json(%{error: "auth.invalid_credentials"})
         end

@@ -219,8 +219,8 @@
     </div>
     <h1 class="auth-title" style="text-align: center;">Check your email</h1>
     <p class="auth-subtitle" style="text-align: center;">
-      We sent a confirmation link to <strong>{email}</strong>.
-      Please check your inbox and click the link to activate your account.
+      We sent an email to <strong>{email}</strong>.
+      Open the link in it to activate your account.
     </p>
     <p class="auth-footer">
       <a href="/login" class="auth-footer-link">Back to login</a>

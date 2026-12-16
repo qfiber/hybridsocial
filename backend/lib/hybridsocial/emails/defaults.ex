@@ -19,6 +19,9 @@ defmodule Hybridsocial.Emails.Defaults do
   def for("confirmation"), do: {confirmation_subject(), confirmation_html()}
   def for("password_reset"), do: {password_reset_subject(), password_reset_html()}
 
+  def for("email_already_registered"),
+    do: {email_already_registered_subject(), email_already_registered_html()}
+
   def for("email_change_confirmation"),
     do: {email_change_confirmation_subject(), email_change_confirmation_html()}
 
@@ -57,6 +60,7 @@ defmodule Hybridsocial.Emails.Defaults do
   # ── Subjects ──────────────────────────────────────────────────────
 
   defp confirmation_subject, do: "{{instance_name}}: confirm your email address"
+  defp email_already_registered_subject, do: "{{instance_name}}: you already have an account"
   defp password_reset_subject, do: "{{instance_name}}: reset your password"
   defp email_change_confirmation_subject, do: "{{instance_name}}: confirm your new email address"
   defp email_change_notice_subject, do: "{{instance_name}}: your email address is being changed"
@@ -205,6 +209,21 @@ defmodule Hybridsocial.Emails.Defaults do
 
     footer =
       "If you didn't request this, someone may have typed your email by mistake, and it's safe to ignore this message."
+
+    layout(content, footer)
+  end
+
+  defp email_already_registered_html do
+    content = """
+    <h1 style="margin:0 0 16px 0;font-size:22px;font-weight:700;">You already have an account</h1>
+    <p style="margin:0 0 8px 0;">Someone just tried to sign up on {{instance_name}} with this email address, but it already belongs to the account @{{user.handle}}. No new account was made.</p>
+    <p style="margin:0 0 8px 0;">If that was you, sign in to that account instead.</p>
+    #{button("Sign in", "{{login_url}}")}
+    <p style="margin:0;font-size:13px;color:#6b7280;">Forgot your password? Reset it here:<br>
+    <a href="{{recover_url}}" style="color:#6366f1;word-break:break-all;">{{recover_url}}</a></p>
+    """
+
+    footer = "If it wasn't you, you can ignore this email. Nothing about your account changed."
 
     layout(content, footer)
   end

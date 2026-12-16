@@ -34,6 +34,25 @@ defmodule Hybridsocial.Emails.Templates do
       }
     },
     %{
+      key: "email_already_registered",
+      name: "Sign-up with a registered address",
+      description:
+        "Sent to an account's address when someone tries to sign up with it. The sign-up form itself doesn't say the address is taken.",
+      variables: %{
+        "instance_name" => "Instance display name",
+        "user.display_name" => "Recipient's display name",
+        "user.handle" => "Recipient's handle",
+        "login_url" => "Absolute URL to the sign-in page",
+        "recover_url" => "Absolute URL to the password reset request page"
+      },
+      sample: %{
+        "instance_name" => "HybridSocial",
+        "user" => %{"display_name" => "Sample User", "handle" => "sample"},
+        "login_url" => "https://example.com/login",
+        "recover_url" => "https://example.com/recover"
+      }
+    },
+    %{
       key: "password_reset",
       name: "Password reset",
       description: "Sent when a user (or admin on their behalf) requests a password reset.",

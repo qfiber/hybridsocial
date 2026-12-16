@@ -84,22 +84,31 @@ defmodule Hybridsocial.Auth.Webauthn do
 
   @doc "Generate an authentication challenge."
   def authentication_challenge(identity_id) do
-    challenge = :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
-    rp_id = URI.parse(HybridsocialWeb.Endpoint.url()).host
-
-    credentials = list_credentials(identity_id)
-
+    challenge = new_challenge()
     store_challenge(identity_id, challenge)
+    request_options(challenge, Enum.map(list_credentials(identity_id), & &1.credential_id))
+  end
 
+  @doc """
+  What an address without a passkey is answered at sign-in: the same shape, with
+  a made-up key that stays the same for the address, as a real one would.
+  """
+  def decoy_challenge(email) do
+    id =
+      email |> Hybridsocial.Crypto.blind_index("webauthn.decoy") |> Base.decode16!(case: :lower)
+
+    request_options(new_challenge(), [Base.url_encode64(id, padding: false)])
+  end
+
+  defp new_challenge, do: :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
+
+  defp request_options(challenge, credential_ids) do
     %{
       challenge: challenge,
-      rpId: rp_id,
+      rpId: URI.parse(HybridsocialWeb.Endpoint.url()).host,
       timeout: @challenge_ttl * 1000,
       userVerification: "preferred",
-      allowCredentials:
-        Enum.map(credentials, fn c ->
-          %{type: "public-key", id: c.credential_id}
-        end)
+      allowCredentials: Enum.map(credential_ids, &%{type: "public-key", id: &1})
     }
   end
 

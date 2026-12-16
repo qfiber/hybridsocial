@@ -103,10 +103,16 @@ defmodule HybridsocialWeb.Api.V1.MediaControllerTest do
       assert response["id"] == id
       assert response["content_type"] == "image/jpeg"
 
+      # Only for the one who uploaded it.
+      assert build_conn() |> get("/api/v1/media/#{id}") |> json_response(401)
+
+      other = auth_conn(build_conn(), create_user("othermedia", "othermedia@test.com"))
+      assert other |> get("/api/v1/media/#{id}") |> json_response(404)
+
       File.rm(tmp_path)
     end
 
-    test "returns 404 for non-existent media", %{conn: conn} do
+    test "returns 404 for non-existent media", %{authed_conn: conn} do
       conn = get(conn, "/api/v1/media/#{Ecto.UUID.generate()}")
       assert json_response(conn, 404)["error"] == "media.not_found"
     end

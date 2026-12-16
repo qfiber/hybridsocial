@@ -125,4 +125,58 @@ defmodule HybridsocialWeb.Api.V1.SignInRulesTest do
     conn = conn |> admin_conn(mod) |> post("/api/v1/admin/custom_badges", %{})
     assert conn.status == if(allowed?, do: 422, else: 403)
   end
+
+  describe "who has an account stays private" do
+    test "signing up with a taken address looks like a new account", %{conn: conn} do
+      sign_up = fn handle, email ->
+        post(conn, "/api/v1/auth/register", %{
+          "handle" => handle,
+          "email" => email,
+          "password" => valid_password(),
+          "password_confirmation" => valid_password()
+        })
+      end
+
+      fresh = sign_up.("fresh1", "fresh@test.com") |> json_response(201)
+      assert_received {:email, %{subject: confirm}}
+      taken = sign_up.("fresh2", "Rules@test.com") |> json_response(201)
+      assert_received {:email, %{subject: notice, to: [{_, "rules@test.com"}]} = email}
+
+      assert Map.keys(fresh) == Map.keys(taken)
+      assert taken["handle"] == "fresh2"
+      refute notice == confirm
+      refute email.text_body =~ "confirm?token"
+      assert Accounts.get_identity_by_handle("fresh2") == nil
+    end
+
+    test "passkey sign-in answers the same for any address", %{conn: conn} do
+      ask = fn email ->
+        conn
+        |> post("/api/v1/auth/webauthn/login/challenge", %{"email" => email})
+        |> json_response(200)
+        |> Map.fetch!("allowCredentials")
+      end
+
+      verify = fn email ->
+        conn
+        |> post("/api/v1/auth/webauthn/login/verify", %{"email" => email})
+        |> json_response(401)
+      end
+
+      assert [%{"type" => "public-key"}] = ask.("rules@test.com")
+      assert ask.("nobody@test.com") == ask.("nobody@test.com")
+      assert ask.("nobody@test.com") != ask.("rules@test.com")
+      assert verify.("nobody@test.com") == verify.("rules@test.com")
+    end
+
+    test "a suspension shows only with the right password", %{user: user} do
+      user |> Ecto.Changeset.change(is_suspended: true) |> Repo.update!()
+
+      assert {:error, :invalid_credentials} =
+               Accounts.authenticate_user("rules@test.com", "wrong")
+
+      assert {:error, :account_suspended} =
+               Accounts.authenticate_user("rules@test.com", valid_password())
+    end
+  end
 end

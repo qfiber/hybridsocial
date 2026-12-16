@@ -204,19 +204,21 @@ defmodule HybridsocialWeb.Api.V1.MediaController do
   end
 
   @doc """
-  GET /api/v1/media/:id - Show a media record.
+  GET /api/v1/media/:id - Show one's own upload, to follow its processing.
   """
   def show(conn, %{"id" => id}) do
-    case Media.get_media(id) do
-      nil ->
-        conn
-        |> put_status(:not_found)
-        |> json(%{error: "media.not_found"})
+    identity_id = conn.assigns.current_identity.id
 
-      media ->
+    case Media.get_media(id) do
+      %{identity_id: ^identity_id} = media ->
         conn
         |> put_status(:ok)
         |> HybridsocialWeb.Compat.json(render_media(media), :media)
+
+      _ ->
+        conn
+        |> put_status(:not_found)
+        |> json(%{error: "media.not_found"})
     end
   end
 

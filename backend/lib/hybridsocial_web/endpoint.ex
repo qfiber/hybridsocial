@@ -55,11 +55,9 @@ defmodule HybridsocialWeb.Endpoint do
   plug Plug.RequestId
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 
-  plug Plug.Parsers,
-    parsers: [:urlencoded, {:multipart, length: 100_000_000}, :json],
+  plug HybridsocialWeb.Plugs.ParseBody,
     pass: ["*/*"],
     json_decoder: Phoenix.json_library(),
-    length: 1_000_000,
     # Stash raw body on AP federation POSTs so DigestPlug can verify
     # against the exact bytes the peer sent — re-encoded JSON breaks
     # signature digests because key order + whitespace differ.
