@@ -161,6 +161,9 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
         |> put_status(:forbidden)
         |> json(%{error: "auth.email_not_confirmed", identity_id: identity_id})
 
+      {:error, :awaiting_approval} ->
+        conn |> put_status(:forbidden) |> json(%{error: "auth.awaiting_approval"})
+
       {:error, :account_suspended} ->
         Moderation.log(
           nil,
@@ -224,9 +227,12 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
   end
 
   def logout(conn, _params) do
-    token = conn.assigns[:current_token]
     identity = conn.assigns[:current_identity]
-    Auth.logout(token)
+    if token = conn.assigns[:current_token], do: Auth.logout(token)
+
+    # The access token lasts 15 minutes, so it has often expired by now. Without
+    # this the session would stay open for its full 90 days.
+    if refresh_token = conn.cookies["hs_refresh"], do: Auth.logout_refresh(refresh_token)
 
     if identity do
       Moderation.log(
@@ -383,6 +389,9 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
         |> put_status(:ok)
         |> json(%{secret: secret, uri: uri})
 
+      {:error, :already_enabled} ->
+        conn |> put_status(:conflict) |> json(%{error: "2fa.already_enabled"})
+
       {:error, _reason} ->
         conn
         |> put_status(:unprocessable_entity)
@@ -501,6 +510,9 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
         conn
         |> put_status(:forbidden)
         |> json(%{error: "auth.email_not_confirmed", identity_id: ident_id})
+
+      {:error, :awaiting_approval} ->
+        conn |> put_status(:forbidden) |> json(%{error: "auth.awaiting_approval"})
 
       {:error, _reason} ->
         conn
@@ -760,12 +772,7 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
     }
   end
 
-  defp get_client_ip(conn) do
-    case Plug.Conn.get_req_header(conn, "x-forwarded-for") do
-      [ip | _] -> ip |> String.split(",") |> hd() |> String.trim()
-      [] -> conn.remote_ip |> :inet.ntoa() |> to_string()
-    end
-  end
+  defp get_client_ip(conn), do: conn.remote_ip |> :inet.ntoa() |> to_string()
 
   defp set_auth_cookies(conn, tokens) do
     access_token = tokens.access_token || tokens[:access_token]

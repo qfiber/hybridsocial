@@ -6,6 +6,9 @@ defmodule HybridsocialWeb.Api.V1.Admin.CustomEmojisController do
   """
   use HybridsocialWeb, :controller
 
+  plug HybridsocialWeb.Plugs.RequirePermission,
+       [permission: "custom_emoji.manage"] when action != :index
+
   alias Hybridsocial.Content.Emojis
 
   def index(conn, _params) do

@@ -35,12 +35,22 @@ defmodule HybridsocialWeb.Api.V1.ListController do
 
   @doc "GET /api/v1/lists/:id - Show a list"
   def show(conn, %{"id" => id}) do
-    case Lists.get_list(id) do
+    case own_list(conn, id) do
       nil ->
         conn |> put_status(:not_found) |> json(%{error: "List not found"})
 
       list ->
         json(conn, serialize_list(list))
+    end
+  end
+
+  # Lists are private: their name and members say who someone follows and why.
+  defp own_list(conn, id) do
+    owner_id = conn.assigns.current_identity.id
+
+    case Lists.get_list(id) do
+      %{identity_id: ^owner_id} = list -> list
+      _ -> nil
     end
   end
 
@@ -78,7 +88,7 @@ defmodule HybridsocialWeb.Api.V1.ListController do
 
   @doc "GET /api/v1/lists/:id/accounts - List members"
   def accounts(conn, %{"id" => id}) do
-    members = Lists.list_members(id)
+    members = if own_list(conn, id), do: Lists.list_members(id), else: []
 
     accounts =
       Enum.map(members, fn member ->

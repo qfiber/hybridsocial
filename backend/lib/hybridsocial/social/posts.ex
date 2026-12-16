@@ -46,6 +46,7 @@ defmodule Hybridsocial.Social.Posts do
       |> Map.put("content_html", content_html)
       |> maybe_resolve_root_id()
       |> maybe_resolve_parent_ap_id()
+      |> keep_in_closed_group()
 
     changeset =
       %Post{}
@@ -72,6 +73,21 @@ defmodule Hybridsocial.Social.Posts do
       |> insert_post(attrs, uploader_id(identity, identity_id))
     end
   end
+
+  # A post in a group that isn't public stays in the group, whatever audience the
+  # client asked for or left out.
+  defp keep_in_closed_group(%{"group_id" => group_id} = attrs)
+       when is_binary(group_id) and group_id != "" do
+    case Hybridsocial.Groups.get_group(group_id) do
+      %{visibility: visibility} when visibility != :public ->
+        Map.put(attrs, "visibility", "group")
+
+      _ ->
+        attrs
+    end
+  end
+
+  defp keep_in_closed_group(attrs), do: attrs
 
   @doc """
   The instance-wide range a timed post's lifetime must fall in, in seconds.
@@ -1093,6 +1109,10 @@ defmodule Hybridsocial.Social.Posts do
         viewer_id
       ) do
     cond do
+      # Scheduled and not out yet.
+      post.scheduled_at && is_nil(post.published_at) && viewer_id != author_id ->
+        false
+
       # A locked account is private to anyone not logged in, even for posts marked
       # public. See Accounts.hidden_from_viewer?/2.
       is_nil(viewer_id) and author_locked?(post) ->

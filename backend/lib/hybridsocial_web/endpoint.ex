@@ -11,6 +11,8 @@ defmodule HybridsocialWeb.Endpoint do
     same_site: "Lax"
   ]
 
+  plug HybridsocialWeb.Plugs.ClientIp
+
   socket "/socket", HybridsocialWeb.UserSocket,
     websocket: true,
     longpoll: false

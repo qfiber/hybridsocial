@@ -2,10 +2,10 @@
   import { page } from '$app/state';
   import { goto, pushState } from '$app/navigation';
   import Badge from '$lib/components/ui/Badge.svelte';
-  import { currentUser, clearAuth } from '$lib/stores/auth.js';
+  import { currentUser, logout } from '$lib/stores/auth.js';
   import { unreadCount } from '$lib/stores/notifications.js';
   import { dmUnreadTotal } from '$lib/stores/dm-unread.js';
-  import { api } from '$lib/api/client.js';
+  import { addToast } from '$lib/stores/toast.js';
   import { t } from '$lib/stores/i18n.js';
   import { lockScroll } from '$lib/utils/scroll-lock.js';
   import type { Identity } from '$lib/api/types.js';
@@ -199,12 +199,10 @@
   // so the More sheet carries logout now — separated from nav links.
   async function handleLogout() {
     try {
-      await api.post('/api/v1/auth/logout');
+      await logout();
     } catch {
-      // Log out locally even if the API call fails.
+      addToast($t('auth.logout_failed'), 'error');
     }
-    clearAuth();
-    goto('/login', { replaceState: true });
   }
 </script>
 

@@ -76,7 +76,7 @@ defmodule Hybridsocial.Feeds.Visibility do
   When viewer_identity_id is nil (unauthenticated), only public posts are returned.
   """
   def apply_visibility_filter(query, nil) do
-    where(query, [p], p.visibility == "public")
+    query |> where([p], p.visibility == "public") |> exclude_scheduled()
   end
 
   def apply_visibility_filter(query, viewer_identity_id) do
@@ -99,7 +99,7 @@ defmodule Hybridsocial.Feeds.Visibility do
   When `viewer_id` is nil, only public/unlisted posts pass.
   """
   def apply_post_visibility(query, nil) do
-    where(query, [p], p.visibility in ["public", "unlisted"])
+    query |> where([p], p.visibility in ["public", "unlisted"]) |> exclude_scheduled()
   end
 
   def apply_post_visibility(query, viewer_id) do
@@ -118,14 +118,14 @@ defmodule Hybridsocial.Feeds.Visibility do
       |> where([m], m.target_identity_id == ^viewer_id)
       |> select([m], m.list_id)
 
-    group_ids_subquery =
-      from(gm in "group_members",
-        where: gm.identity_id == type(^viewer_id, Ecto.UUID),
-        select: gm.group_id
-      )
+    group_ids_subquery = Hybridsocial.Groups.member_group_ids_query(viewer_id)
 
-    where(
-      query,
+    query
+    |> where(
+      [p],
+      p.identity_id == ^viewer_id or is_nil(p.scheduled_at) or not is_nil(p.published_at)
+    )
+    |> where(
       [p],
       p.identity_id == ^viewer_id or
         p.visibility in ["public", "unlisted"] or
@@ -136,6 +136,11 @@ defmodule Hybridsocial.Feeds.Visibility do
         (p.visibility == "group" and not is_nil(p.group_id) and
            p.group_id in subquery(group_ids_subquery))
     )
+  end
+
+  # A scheduled post has no `published_at` until it goes out.
+  defp exclude_scheduled(query) do
+    where(query, [p], is_nil(p.scheduled_at) or not is_nil(p.published_at))
   end
 
   @doc """

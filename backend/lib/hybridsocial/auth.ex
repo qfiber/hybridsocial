@@ -229,6 +229,14 @@ defmodule Hybridsocial.Auth do
     end
   end
 
+  @doc "Ends the session a refresh token belongs to."
+  def logout_refresh(refresh_token) do
+    case Repo.get_by(OAuthToken, refresh_token_hash: Token.hash_token(refresh_token)) do
+      nil -> {:ok, :logged_out}
+      oauth_token -> revoke_token(oauth_token)
+    end
+  end
+
   # ---- Session management ----
 
   @doc "List all active sessions for an identity. Current session first, then by most recent activity."

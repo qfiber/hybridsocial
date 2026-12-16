@@ -41,7 +41,9 @@ defmodule Hybridsocial.Federation.HTTPMessageSignatureTest do
     {priv, pub_pem} = keypair()
 
     Req.Test.stub(__MODULE__, fn conn ->
-      Req.Test.json(conn, %{
+      conn
+      |> Plug.Conn.put_resp_content_type("application/activity+json")
+      |> Req.Test.json(%{
         "id" => actor,
         "publicKey" => %{"id" => key_id, "owner" => actor, "publicKeyPem" => pub_pem}
       })

@@ -350,6 +350,7 @@ defmodule Hybridsocial.Groups do
     query =
       Group
       |> where([g], is_nil(g.deleted_at))
+      |> listed_for(Keyword.get(opts, :viewer_id))
       |> order_by([g], desc: g.inserted_at)
       |> limit(^limit)
 
@@ -399,15 +400,27 @@ defmodule Hybridsocial.Groups do
     Repo.all(query)
   end
 
-  def search_groups(query_string) do
+  def search_groups(query_string, viewer_id \\ nil) do
     pattern = "%#{query_string}%"
 
     Group
     |> where([g], is_nil(g.deleted_at))
     |> where([g], ilike(g.name, ^pattern) or ilike(g.description, ^pattern))
+    |> listed_for(viewer_id)
     |> order_by([g], desc: g.inserted_at)
     |> limit(@default_page_size)
     |> Repo.all()
+  end
+
+  # Only its members find a private group in lists and search.
+  defp listed_for(query, nil), do: where(query, [g], g.visibility != :private)
+
+  defp listed_for(query, viewer_id) do
+    where(
+      query,
+      [g],
+      g.visibility != :private or g.id in subquery(member_group_ids_query(viewer_id))
+    )
   end
 
   # ---------------------------------------------------------------------------
@@ -458,6 +471,12 @@ defmodule Hybridsocial.Groups do
     case get_member(group_id, identity_id) do
       nil ->
         {:error, :not_member}
+
+      # The row is what records the ban: deleting it would let them rejoin.
+      %GroupMember{status: :banned} = member ->
+        if GroupMember.effective_status(member, DateTime.utc_now()) == :banned,
+          do: {:error, :not_member},
+          else: do_leave(member, group_id)
 
       %GroupMember{role: :owner} = member ->
         # An owner walking out abandons the group: no one would be left
@@ -708,6 +727,24 @@ defmodule Hybridsocial.Groups do
     |> where(^effectively_approved())
     |> Repo.exists?()
   end
+
+  @doc "Ids of the groups the identity is effectively an approved member of, as a query."
+  def member_group_ids_query(identity_id) do
+    GroupMember
+    |> where([m], m.identity_id == ^identity_id)
+    |> where(^effectively_approved())
+    |> select([m], m.group_id)
+  end
+
+  @doc """
+  Whether the viewer may see who is in a group. Anyone may for a public group;
+  otherwise only its members and instance staff who moderate groups.
+  """
+  def can_see_members?(%Group{visibility: :public}, _viewer_id), do: true
+  def can_see_members?(_group, nil), do: false
+
+  def can_see_members?(%Group{id: id}, viewer_id),
+    do: member?(id, viewer_id) or can_moderate?(id, viewer_id)
 
   # Approved, *or* banned with a lapsed timed ban. Expiry has to be honoured
   # here in SQL and not only in `can_do_in_group?/3`, or the two disagree for

@@ -14,7 +14,7 @@ defmodule HybridsocialWeb.Api.V1.PollController do
         _ -> nil
       end
 
-    case Polls.get_poll_by_id(poll_id) do
+    case readable_poll(poll_id, viewer_id) do
       nil ->
         conn
         |> put_status(:not_found)
@@ -27,6 +27,13 @@ defmodule HybridsocialWeb.Api.V1.PollController do
     end
   end
 
+  # A poll is as private as the post it belongs to.
+  defp readable_poll(poll_id, viewer_id) do
+    poll = Polls.get_poll_by_id(poll_id)
+
+    if poll && Hybridsocial.Social.Posts.get_post_for_viewer(poll.post_id, viewer_id), do: poll
+  end
+
   # GET /api/v1/polls/:id/voters
   #
   # Returns the distinct identities who have cast at least one vote on
@@ -35,7 +42,9 @@ defmodule HybridsocialWeb.Api.V1.PollController do
   # not selected. Multi-choice polls collapse multiple PollVote rows
   # for the same identity to a single voter entry.
   def voters(conn, %{"id" => poll_id}) do
-    case Polls.get_poll_by_id(poll_id) do
+    viewer_id = conn.assigns[:current_identity] && conn.assigns.current_identity.id
+
+    case readable_poll(poll_id, viewer_id) do
       nil ->
         conn
         |> put_status(:not_found)
@@ -84,7 +93,12 @@ defmodule HybridsocialWeb.Api.V1.PollController do
     # still work.
     option_ids = resolve_choice_ids(poll_id, raw_choices)
 
-    case Polls.vote(poll_id, identity.id, option_ids) do
+    result =
+      if readable_poll(poll_id, identity.id),
+        do: Polls.vote(poll_id, identity.id, option_ids),
+        else: {:error, :not_found}
+
+    case result do
       {:ok, _votes} ->
         # Fan the vote out to the origin instance when the poll lives
         # remote. Mastodon-style: one Create-Note activity per chosen

@@ -1,6 +1,9 @@
 defmodule HybridsocialWeb.Api.V1.Admin.PremiumReactionController do
   use HybridsocialWeb, :controller
 
+  plug HybridsocialWeb.Plugs.RequirePermission,
+       [permission: "custom_emoji.manage"] when action != :index
+
   alias Hybridsocial.Reactions
 
   # GET /api/v1/admin/premium_reactions — full catalog including disabled.

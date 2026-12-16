@@ -96,6 +96,9 @@ defmodule HybridsocialWeb.Federation.PostObjectController do
       String.contains?(accept, "application/ld+json")
   end
 
+  # Scheduled and not out yet.
+  defp public?(%{scheduled_at: %DateTime{}, published_at: nil}), do: false
+
   defp public?(%{visibility: vis, deleted_at: nil}) when vis in @public_visibilities,
     do: true
 

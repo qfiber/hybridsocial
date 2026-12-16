@@ -2,10 +2,10 @@
   import { goto } from '$app/navigation';
   import Avatar from '$lib/components/ui/Avatar.svelte';
   import Dropdown from '$lib/components/ui/Dropdown.svelte';
-  import { currentUser, isLoggedIn, clearAuth } from '$lib/stores/auth.js';
+  import { currentUser, isLoggedIn, logout } from '$lib/stores/auth.js';
   import NotificationsBell from '$lib/components/notification/NotificationsBell.svelte';
   import { dmUnreadTotal } from '$lib/stores/dm-unread.js';
-  import { api } from '$lib/api/client.js';
+  import { addToast } from '$lib/stores/toast.js';
   import type { Identity } from '$lib/api/types.js';
   import { themeStore, resolvedMode } from '$lib/stores/theme.js';
   import { preferencesStore, updatePreferences } from '$lib/stores/preferences.js';
@@ -99,12 +99,10 @@
 
   async function handleLogout() {
     try {
-      await api.post('/api/v1/auth/logout');
+      await logout();
     } catch {
-      // Proceed with logout even if API call fails
+      addToast($t('auth.logout_failed'), 'error');
     }
-    clearAuth();
-    goto('/login');
   }
 
   // Theme quick-switch shown in the account menu. Mirrors the Appearance

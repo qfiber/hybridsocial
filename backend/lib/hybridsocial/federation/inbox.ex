@@ -235,7 +235,8 @@ defmodule Hybridsocial.Federation.Inbox do
       follow_object = normalize_object(object)
 
       with {:ok, remote_identity} <- resolve_remote_identity(actor_ap_id),
-           {:ok, follow} <- find_pending_follow(follow_object, remote_identity.id) do
+           {:ok, follow} <-
+             find_pending_follow(follow_object, follow_actor(object), remote_identity.id) do
         Social.accept_follow(follow.id)
       end
     end
@@ -276,7 +277,8 @@ defmodule Hybridsocial.Federation.Inbox do
     follow_object = normalize_object(object)
 
     with {:ok, remote_identity} <- resolve_remote_identity(actor_ap_id),
-         {:ok, follow} <- find_pending_follow(follow_object, remote_identity.id) do
+         {:ok, follow} <-
+           find_pending_follow(follow_object, follow_actor(object), remote_identity.id) do
       Social.reject_follow(follow.id)
     end
   end
@@ -793,7 +795,7 @@ defmodule Hybridsocial.Federation.Inbox do
         option =
           Repo.one(
             from(o in Hybridsocial.Social.PollOption,
-              where: o.poll_id == ^poll.id and o.title == ^answer_name
+              where: o.poll_id == ^poll.id and o.text == ^answer_name
             )
           )
 
@@ -935,10 +937,13 @@ defmodule Hybridsocial.Federation.Inbox do
 
   defp handle_update(_), do: {:error, :invalid_update_activity}
 
-  defp update_remote_poll(%{"id" => ap_id} = object, _remote_identity) when is_binary(ap_id) do
+  defp update_remote_poll(%{"id" => ap_id} = object, %{id: author_id}) when is_binary(ap_id) do
     case get_post_by_ap_id(ap_id) do
       nil ->
         {:error, :not_found}
+
+      %Post{identity_id: identity_id} when identity_id != author_id ->
+        {:error, :forbidden}
 
       post ->
         case Repo.preload(post, poll: :options).poll do
@@ -1101,35 +1106,37 @@ defmodule Hybridsocial.Federation.Inbox do
 
   # --- Add (Pin) ---
 
-  defp handle_add(%{"actor" => _actor, "object" => object, "target" => target})
+  defp handle_add(%{"actor" => actor, "object" => object, "target" => target})
        when is_binary(target) do
-    if String.contains?(to_string(target), "/collections/featured") do
-      case get_post_by_ap_id(to_string(object)) do
-        nil -> {:error, :not_found}
-        post -> post |> Ecto.Changeset.change(is_pinned: true) |> Repo.update()
-      end
-    else
-      {:ok, :ignored}
-    end
+    set_pinned(actor, object, target, true)
   end
 
   defp handle_add(_), do: {:error, :invalid_add_activity}
 
   # --- Remove (Unpin) ---
 
-  defp handle_remove(%{"actor" => _actor, "object" => object, "target" => target})
+  defp handle_remove(%{"actor" => actor, "object" => object, "target" => target})
        when is_binary(target) do
-    if String.contains?(to_string(target), "/collections/featured") do
-      case get_post_by_ap_id(to_string(object)) do
+    set_pinned(actor, object, target, false)
+  end
+
+  defp handle_remove(_), do: {:error, :invalid_remove_activity}
+
+  # Only the author pins or unpins a post.
+  defp set_pinned(actor_ap_id, object, target, pinned?) do
+    if String.contains?(target, "/collections/featured") do
+      with {:ok, %{id: author_id}} <- resolve_remote_identity(actor_ap_id),
+           %Post{identity_id: ^author_id} = post <- get_post_by_ap_id(normalize_object_id(object)) do
+        post |> Ecto.Changeset.change(is_pinned: pinned?) |> Repo.update()
+      else
+        %Post{} -> {:error, :forbidden}
         nil -> {:error, :not_found}
-        post -> post |> Ecto.Changeset.change(is_pinned: false) |> Repo.update()
+        error -> error
       end
     else
       {:ok, :ignored}
     end
   end
-
-  defp handle_remove(_), do: {:error, :invalid_remove_activity}
 
   # --- Helper functions ---
 
@@ -1667,7 +1674,19 @@ defmodule Hybridsocial.Federation.Inbox do
   defp normalize_object_id(id) when is_binary(id), do: id
   defp normalize_object_id(_), do: nil
 
-  defp find_pending_follow(%{"id" => _follow_ap_id}, followee_id) do
+  # Peers echo our Follow back, with whose it was. Some send only its id.
+  defp follow_actor(%{"actor" => actor}), do: normalize_object_id(actor)
+  defp follow_actor(_), do: nil
+
+  defp find_pending_follow(%{"id" => _follow_ap_id}, follower_ap_id, followee_id) do
+    by_follower =
+      with true <- is_binary(follower_ap_id),
+           {:ok, %{id: id}} <- resolve_local_identity(follower_ap_id) do
+        dynamic([f], f.follower_id == ^id)
+      else
+        _ -> true
+      end
+
     # Find the most recent follow row for this (follower, followee).
     # We accept BOTH `:pending` (manual-approval flow) and `:accepted`
     # (auto-accept flow) — the latter happens when our local actor is
@@ -1678,6 +1697,7 @@ defmodule Hybridsocial.Federation.Inbox do
     follow =
       Hybridsocial.Social.Follow
       |> where([f], f.followee_id == ^followee_id and f.status in [:pending, :accepted])
+      |> where(^by_follower)
       |> order_by([f], desc: f.inserted_at)
       |> limit(1)
       |> Repo.one()
@@ -1688,7 +1708,7 @@ defmodule Hybridsocial.Federation.Inbox do
     end
   end
 
-  defp find_pending_follow(_, _), do: {:error, :invalid_follow_reference}
+  defp find_pending_follow(_, _, _), do: {:error, :invalid_follow_reference}
 
   # --- Move ---
 

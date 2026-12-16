@@ -202,12 +202,13 @@ defmodule Hybridsocial.Auth.OAuth do
   registration was granted. A client cannot widen its access per-request.
   """
   def grantable_scopes(app, requested) do
-    requested = split_list(requested) |> Enum.filter(&valid_scope?/1)
     registered = app.scopes || []
 
-    case requested do
+    # Nothing asked for means everything registered. Asking only for scopes that
+    # don't exist means nothing: it must not turn into full access.
+    case split_list(requested) do
       [] -> if registered == [], do: ["read"], else: registered
-      _ -> Enum.filter(requested, &(&1 in registered))
+      asked -> Enum.filter(asked, &(&1 in registered))
     end
   end
 

@@ -192,26 +192,34 @@ defmodule Hybridsocial.Accounts do
          :ok <- check_email_domain(attrs),
          :ok <- check_handle_available(attrs),
          :ok <- check_invite_code(attrs) do
-      result = do_register_user(attrs)
-
-      # Consume the invite code on successful registration
-      with {:ok, _identity} <- result,
-           code when is_binary(code) <- attrs["invite_code"] do
-        use_invite(code)
-      end
-
-      result
+      do_register_user(attrs)
     end
   end
 
+  # Taken in the same transaction as the account, so that people signing up at
+  # the same moment can't share the last use of an invite.
+  defp take_invite(%{"invite_code" => code}) when is_binary(code) do
+    with {:error, reason} <- use_invite(code) do
+      if Hybridsocial.Config.get("registration_mode", "open") == "invite_only",
+        do: {:error, reason},
+        else: {:ok, nil}
+    end
+  end
+
+  defp take_invite(_attrs), do: {:ok, nil}
+
   defp do_register_user(attrs) do
     Ecto.Multi.new()
+    |> Ecto.Multi.run(:invite, fn _repo, _ -> take_invite(attrs) end)
     |> Ecto.Multi.insert(:identity, fn _ ->
       %Identity{}
       |> Identity.create_changeset(Map.merge(attrs, %{"type" => "user"}))
     end)
     |> Ecto.Multi.insert(:user, fn %{identity: identity} ->
-      %User{identity_id: identity.id}
+      %User{
+        identity_id: identity.id,
+        approval_required: Hybridsocial.Config.get("registration_mode", "open") == "approval"
+      }
       |> User.registration_changeset(attrs)
     end)
     |> Repo.transaction()
@@ -259,11 +267,8 @@ defmodule Hybridsocial.Accounts do
         Phoenix.PubSub.broadcast(Hybridsocial.PubSub, "identities", {:identity_created, identity})
         {:ok, identity}
 
-      {:error, :identity, changeset, _} ->
-        {:error, changeset}
-
-      {:error, :user, changeset, _} ->
-        {:error, changeset}
+      {:error, _step, reason, _} ->
+        {:error, reason}
     end
   end
 
@@ -465,9 +470,13 @@ defmodule Hybridsocial.Accounts do
   def use_invite(code) when is_binary(code) do
     case validate_invite_code(code) do
       {:ok, invite} ->
-        invite
-        |> Ecto.Changeset.change(uses: invite.uses + 1)
-        |> Repo.update()
+        Invite
+        |> where([i], i.id == ^invite.id and (is_nil(i.max_uses) or i.uses < i.max_uses))
+        |> Repo.update_all(inc: [uses: 1])
+        |> case do
+          {1, _} -> {:ok, %{invite | uses: invite.uses + 1}}
+          {0, _} -> {:error, :invite_max_uses_reached}
+        end
 
       {:error, reason} ->
         {:error, reason}
@@ -562,20 +571,12 @@ defmodule Hybridsocial.Accounts do
           user.identity.deleted_at ->
             {:error, :account_deleted}
 
+          # The email confirmation and approval gates are in check_may_sign_in/1.
           not Bcrypt.verify_pass(password, user.password_hash) ->
             {:error, :invalid_credentials}
 
-          # Email confirmation gate. The instance config defaults to
-          # `require_email_confirmation = true`, but the gate was
-          # never wired into login — unconfirmed users could collect
-          # tokens and use the platform as if confirmed. We only
-          # enforce when the config is on, so an admin can still
-          # disable confirmation site-wide.
-          is_nil(user.confirmed_at) and Hybridsocial.Config.require_email_confirmation?() ->
-            {:error, :email_not_confirmed, user.identity_id}
-
           true ->
-            {:ok, user}
+            with :ok <- check_may_sign_in(user), do: {:ok, user}
         end
     end
   end
@@ -586,6 +587,7 @@ defmodule Hybridsocial.Accounts do
       identity.is_suspended -> {:error, :account_suspended}
       identity.deleted_at -> {:error, :account_deleted}
       unconfirmed?(user) -> {:error, :email_not_confirmed, user.identity_id}
+      user.approval_required and is_nil(user.approved_at) -> {:error, :awaiting_approval}
       true -> :ok
     end
   end
@@ -645,12 +647,24 @@ defmodule Hybridsocial.Accounts do
         {:error, :invalid_token}
 
       user ->
-        user
-        |> User.confirm_changeset()
-        |> maybe_auto_approve()
-        |> Repo.update()
+        if confirmation_expired?(user) do
+          {:error, :invalid_token}
+        else
+          user
+          |> User.confirm_changeset()
+          |> maybe_auto_approve()
+          |> Repo.update()
+        end
     end
   end
+
+  # The sign-in page offers to send a new link.
+  @confirmation_days 7
+
+  defp confirmation_expired?(%User{confirmation_sent_at: nil}), do: false
+
+  defp confirmation_expired?(%User{confirmation_sent_at: sent_at}),
+    do: DateTime.diff(DateTime.utc_now(), sent_at, :day) >= @confirmation_days
 
   # When the instance does not require manual approval (any registration_mode
   # other than "approval"), a verified email is all that's needed — stamp
@@ -1227,11 +1241,30 @@ defmodule Hybridsocial.Accounts do
   defp revoke_all_tokens(identity_id) do
     now = DateTime.utc_now() |> DateTime.truncate(:microsecond)
 
-    from(t in Hybridsocial.Auth.OAuthToken,
-      where: t.identity_id == ^identity_id and is_nil(t.revoked_at)
-    )
-    |> Repo.update_all(set: [revoked_at: now])
+    {count, hashes} =
+      from(t in Hybridsocial.Auth.OAuthToken,
+        where: t.identity_id == ^identity_id and is_nil(t.revoked_at),
+        select: t.token_hash
+      )
+      |> Repo.update_all(set: [revoked_at: now])
+
+    # Otherwise a token keeps working until its cached session runs out.
+    Enum.each(hashes, &Hybridsocial.Cache.TokenCache.invalidate_session/1)
+    {count, nil}
   end
+
+  @doc "Whether this is the account's password, for confirming a step that can't be undone."
+  def check_password(identity_id, password) when is_binary(password) do
+    case get_user(identity_id) do
+      %User{password_hash: hash} when is_binary(hash) ->
+        if Bcrypt.verify_pass(password, hash), do: :ok, else: {:error, :invalid_password}
+
+      _ ->
+        {:error, :invalid_password}
+    end
+  end
+
+  def check_password(_identity_id, _password), do: {:error, :invalid_password}
 
   # --- Two-Factor Authentication ---
 
@@ -1242,6 +1275,11 @@ defmodule Hybridsocial.Accounts do
     case get_user(identity_id) do
       nil ->
         {:error, :not_found}
+
+      # A new secret would replace the working one: turn 2FA off first, which
+      # asks for a code.
+      %User{otp_enabled: true} ->
+        {:error, :already_enabled}
 
       user ->
         secret = TOTP.generate_secret()
@@ -1396,18 +1434,21 @@ defmodule Hybridsocial.Accounts do
 
       user ->
         with {:ok, secret} <- decode_otp_secret(user),
-             true <- TOTP.valid_code?(secret, code) do
-          # Same email-confirmation gate as authenticate_user/2.
-          # Otherwise a 2FA-protected unconfirmed account could
-          # collect tokens via the OTP login route.
-          if is_nil(user.confirmed_at) and Hybridsocial.Config.require_email_confirmation?() do
-            {:error, :email_not_confirmed, user.identity_id}
-          else
-            {:ok, user}
-          end
+             true <- TOTP.valid_code?(secret, code),
+             true <- first_use?(identity_id, code) do
+          with :ok <- check_may_sign_in(Repo.preload(user, :identity)), do: {:ok, user}
         else
           _ -> {:error, :invalid_code}
         end
+    end
+  end
+
+  # A code stays valid for up to 90 seconds; without this, one seen over a
+  # shoulder could be used again.
+  defp first_use?(identity_id, code) do
+    case Hybridsocial.Cache.increment("otp_used:#{identity_id}:#{code}", 90) do
+      {:ok, count} when count > 1 -> false
+      _ -> true
     end
   end
 
@@ -1927,12 +1968,7 @@ defmodule Hybridsocial.Accounts do
              "password" => new_pw,
              "password_confirmation" => new_pw_conf
            })
-           |> Ecto.Changeset.cast(%{email: new_email}, [:email])
-           |> Ecto.Changeset.validate_required([:email])
-           |> Ecto.Changeset.validate_length(:email, max: 254)
-           |> Ecto.Changeset.validate_format(:email, ~r/^[^\s]+@[^\s]+\.[^\s]+$/)
-           |> Ecto.Changeset.update_change(:email, &String.downcase/1)
-           |> Ecto.Changeset.unique_constraint(:email)
+           |> User.email_changeset(new_email)
            |> Ecto.Changeset.put_change(:confirmed_at, now)
            |> Ecto.Changeset.put_change(:reset_token, nil)
            |> Ecto.Changeset.put_change(:reset_token_at, nil)

@@ -1,12 +1,14 @@
 defmodule Hybridsocial.Federation.Validators.CreateValidator do
   @moduledoc "Validates Create activities."
 
+  alias Hybridsocial.Federation.Containment
   alias Hybridsocial.Federation.Validators.CommonValidator
 
   @doc "Validates a Create activity."
   def validate(%{"type" => "Create", "object" => object} = activity) when is_map(object) do
     with :ok <- CommonValidator.validate(activity),
          :ok <- validate_object_content(object),
+         :ok <- validate_object_origin(activity, object),
          :ok <- validate_attributed_to(activity, object) do
       {:ok, activity}
     else
@@ -33,6 +35,17 @@ defmodule Hybridsocial.Federation.Validators.CreateValidator do
       {:error, "Object must have content or attachments"}
     end
   end
+
+  # Otherwise a server could store its own text under another server's post id,
+  # and the real post would be dropped as a duplicate.
+  defp validate_object_origin(%{"actor" => actor}, %{"id" => id})
+       when is_binary(actor) and is_binary(id) do
+    if Containment.same_origin(actor, id) == :ok,
+      do: :ok,
+      else: {:error, "Object is not from the actor's server"}
+  end
+
+  defp validate_object_origin(_activity, _object), do: :ok
 
   defp validate_attributed_to(activity, object) do
     actor = activity["actor"]

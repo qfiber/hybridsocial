@@ -140,6 +140,23 @@ export function clearAuth(): void {
   });
 }
 
+/**
+ * Sign out of this browser. Throws when the server couldn't be told: the
+ * session is still open then, and the person has to know.
+ */
+export async function logout(): Promise<void> {
+  // While still signed in, or the next person here would get these notifications.
+  const { unsubscribeFromPush } = await import('$lib/utils/push.js');
+  await unsubscribeFromPush();
+
+  await api.post('/api/v1/auth/logout');
+
+  localStorage.removeItem('hs_post_draft');
+  localStorage.removeItem('hs:seen_posts');
+  // A full load, so that nothing the stores hold reaches the next account.
+  window.location.href = '/login';
+}
+
 export async function initAuth(): Promise<void> {
   const state = get(authStore);
   if (state.initialized) return;

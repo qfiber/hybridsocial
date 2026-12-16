@@ -57,41 +57,34 @@ defmodule Hybridsocial.Social.Polls do
   end
 
   def vote(poll_id, identity_id, option_ids) when is_list(option_ids) do
-    with {:ok, poll} <- get_existing_poll(poll_id),
-         :ok <- check_not_expired(poll),
-         :ok <- check_options_valid(poll_id, option_ids),
-         :ok <- check_vote_eligibility(poll, identity_id) do
-      multi =
-        option_ids
-        |> Enum.with_index()
-        |> Enum.reduce(Ecto.Multi.new(), fn {option_id, idx}, multi ->
-          Ecto.Multi.insert(multi, {:vote, idx}, fn _ ->
-            %PollVote{}
-            |> PollVote.changeset(%{
-              poll_id: poll_id,
-              option_id: option_id,
-              identity_id: identity_id
-            })
-          end)
-        end)
+    Repo.transaction(fn ->
+      # Lock the poll, so two votes sent at once can't both pass the checks.
+      Repo.one(from p in Poll, where: p.id == ^poll_id, select: p.id, lock: "FOR UPDATE")
 
-      case Repo.transaction(multi) do
-        {:ok, results} ->
-          # Update votes_count for each option
-          Enum.each(option_ids, fn option_id ->
-            update_option_votes_count(option_id)
-          end)
-
-          # Update voters_count on poll
-          update_voters_count(poll_id)
-
-          votes = results |> Map.values()
-          {:ok, votes}
-
-        {:error, _, changeset, _} ->
-          {:error, changeset}
+      with {:ok, poll} <- get_existing_poll(poll_id),
+           :ok <- check_not_expired(poll),
+           :ok <- check_options_valid(poll_id, option_ids),
+           :ok <- check_vote_eligibility(poll, identity_id),
+           {:ok, votes} <- insert_votes(poll_id, identity_id, option_ids) do
+        Enum.each(option_ids, &update_option_votes_count/1)
+        update_voters_count(poll_id)
+        votes
+      else
+        {:error, reason} -> Repo.rollback(reason)
       end
-    end
+    end)
+  end
+
+  defp insert_votes(poll_id, identity_id, option_ids) do
+    Enum.reduce_while(option_ids, {:ok, []}, fn option_id, {:ok, votes} ->
+      %PollVote{}
+      |> PollVote.changeset(%{poll_id: poll_id, option_id: option_id, identity_id: identity_id})
+      |> Repo.insert()
+      |> case do
+        {:ok, vote} -> {:cont, {:ok, [vote | votes]}}
+        error -> {:halt, error}
+      end
+    end)
   end
 
   def has_voted?(poll_id, identity_id) do

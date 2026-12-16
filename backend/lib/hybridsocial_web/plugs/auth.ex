@@ -102,12 +102,7 @@ defmodule HybridsocialWeb.Plugs.Auth do
     end
   end
 
-  defp get_client_ip(conn) do
-    case get_req_header(conn, "x-forwarded-for") do
-      [ip | _] -> ip |> String.split(",") |> hd() |> String.trim()
-      [] -> conn.remote_ip |> :inet.ntoa() |> to_string()
-    end
-  end
+  defp get_client_ip(conn), do: conn.remote_ip |> :inet.ntoa() |> to_string()
 
   defp safe_cache_raw_get(key) do
     try do

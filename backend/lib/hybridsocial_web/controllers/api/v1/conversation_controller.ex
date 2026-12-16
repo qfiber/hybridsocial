@@ -577,6 +577,9 @@ defmodule HybridsocialWeb.Api.V1.ConversationController do
           reactions: Messaging.get_message_reactions(message_id)
         })
 
+      {:error, :not_found} ->
+        conn |> put_status(:not_found) |> json(%{error: "message.not_found"})
+
       {:error, :premium_required} ->
         conn
         |> put_status(:forbidden)
@@ -607,8 +610,10 @@ defmodule HybridsocialWeb.Api.V1.ConversationController do
 
   # GET /api/v1/conversations/:id/messages/:mid/reactions
   def message_reactions(conn, %{"id" => _conv_id, "mid" => message_id}) do
-    reactions = Messaging.get_message_reactions(message_id)
-    json(conn, reactions)
+    case Messaging.check_can_read_message(message_id, conn.assigns.current_identity.id) do
+      :ok -> json(conn, Messaging.get_message_reactions(message_id))
+      _ -> conn |> put_status(:not_found) |> json(%{error: "message.not_found"})
+    end
   end
 
   defp format_errors(%Ecto.Changeset{} = changeset) do

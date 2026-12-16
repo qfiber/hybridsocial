@@ -387,8 +387,6 @@ defmodule Hybridsocial.Social.PostsTest do
   end
 
   describe "create_post/3 with media_ids" do
-    @jpeg_bytes <<0xFF, 0xD8, 0xFF, 0xE0, 0::size(160)>>
-
     defp upload_media(identity_id, content_type \\ "image/jpeg", ext \\ "jpg") do
       tmp_path =
         Path.join(
@@ -396,7 +394,7 @@ defmodule Hybridsocial.Social.PostsTest do
           "posts_test_#{:erlang.unique_integer([:positive])}.#{ext}"
         )
 
-      File.write!(tmp_path, @jpeg_bytes)
+      File.cp!("test/support/fixtures/red.#{ext}", tmp_path)
 
       upload = %Plug.Upload{
         path: tmp_path,

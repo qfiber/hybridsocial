@@ -166,7 +166,7 @@ defmodule Hybridsocial.Bots.Webhooks do
 
   defp master_key do
     Application.get_env(:hybridsocial, :master_key) ||
-      Application.get_env(:hybridsocial, HybridsocialWeb.Endpoint)[:secret_key_base] ||
-      "fallback-master-key-do-not-use-in-prod"
+      HybridsocialWeb.Endpoint.config(:secret_key_base) ||
+      raise "secret_key_base is not set"
   end
 end

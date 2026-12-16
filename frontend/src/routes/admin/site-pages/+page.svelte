@@ -151,13 +151,12 @@
           </div>
 
           {#if previewMode}
-            <div class="sp-preview prose">
-              {#if previewHtml}
-                {@html previewHtml}
-              {:else}
-                <p class="sp-empty">No content yet. Switch to Edit to start writing.</p>
-              {/if}
-            </div>
+            {#if previewHtml}
+              <!-- Sandboxed: another admin wrote this, and it is not sanitized yet. -->
+              <iframe class="sp-preview" title="Page preview" sandbox="" srcdoc={previewHtml}></iframe>
+            {:else}
+              <p class="sp-empty">No content yet. Switch to Edit to start writing.</p>
+            {/if}
           {:else}
             <textarea
               class="sp-textarea"
@@ -431,61 +430,10 @@ Regular paragraph text with **bold** and *italic*.
   }
 
   .sp-preview {
-    padding: var(--space-6);
-    min-height: 500px;
-    font-size: var(--text-sm);
-    line-height: 1.8;
-    color: var(--color-text);
-  }
-
-  .sp-preview :global(h1) {
-    font-size: var(--text-2xl);
-    font-weight: 700;
-    margin: var(--space-6) 0 var(--space-3);
-    color: var(--color-text);
-  }
-
-  .sp-preview :global(h2) {
-    font-size: var(--text-xl);
-    font-weight: 600;
-    margin: var(--space-5) 0 var(--space-2);
-    color: var(--color-text);
-  }
-
-  .sp-preview :global(h3) {
-    font-size: var(--text-lg);
-    font-weight: 600;
-    margin: var(--space-4) 0 var(--space-2);
-    color: var(--color-text);
-  }
-
-  .sp-preview :global(p) {
-    margin: var(--space-3) 0;
-  }
-
-  .sp-preview :global(ul),
-  .sp-preview :global(ol) {
-    margin: var(--space-3) 0;
-    padding-inline-start: var(--space-6);
-  }
-
-  .sp-preview :global(li) {
-    margin: var(--space-1) 0;
-  }
-
-  .sp-preview :global(a) {
-    color: var(--color-primary);
-  }
-
-  .sp-preview :global(code) {
-    background: var(--color-surface);
-    padding: 2px 6px;
-    border-radius: var(--radius-sm);
-    font-size: 0.9em;
-  }
-
-  .sp-preview :global(strong) {
-    font-weight: 600;
+    width: 100%;
+    height: 500px;
+    border: 0;
+    background: #fff;
   }
 
   .sp-empty {

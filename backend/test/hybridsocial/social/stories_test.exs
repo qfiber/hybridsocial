@@ -5,7 +5,7 @@ defmodule Hybridsocial.Social.StoriesTest do
   alias Hybridsocial.Media.Storage
   alias Hybridsocial.Social.{Stories, Story, StoryReaction, StoryView}
 
-  @jpeg_bytes <<0xFF, 0xD8, 0xFF, 0xE0, 0::size(160)>>
+  @jpeg_bytes File.read!("test/support/fixtures/red.jpg")
 
   setup do
     {:ok, author} = register("story_author")

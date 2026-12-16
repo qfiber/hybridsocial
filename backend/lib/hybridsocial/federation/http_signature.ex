@@ -254,13 +254,10 @@ defmodule Hybridsocial.Federation.HTTPSignature do
     case Plug.Conn.get_req_header(conn, "signature") do
       [sig_header] ->
         params =
-          sig_header
-          |> String.split(",")
-          |> Enum.map(fn part ->
-            [key, value] = String.split(part, "=", parts: 2)
-            {String.trim(key), String.trim(value, "\"")}
-          end)
-          |> Map.new()
+          for part <- String.split(sig_header, ","),
+              [key, value] <- [String.split(part, "=", parts: 2)],
+              into: %{},
+              do: {String.trim(key), String.trim(value, "\"")}
 
         {:ok, params}
 
@@ -306,18 +303,32 @@ defmodule Hybridsocial.Federation.HTTPSignature do
         Application.get_env(:hybridsocial, :http_signature_fetch_options, [])
 
     case Hybridsocial.Federation.SignedFetch.get(actor_url, opts) do
-      {:ok, %{status_code: 200, body: body}} -> extract_public_key(body, key_id)
-      _ -> {:error, :fetch_failed}
+      {:ok, %{status_code: 200, body: body, headers: headers}} ->
+        # A JSON file someone uploaded there doesn't speak for that server.
+        if activitypub?(headers),
+          do: extract_public_key(body, key_id),
+          else: {:error, :not_activitypub}
+
+      _ ->
+        {:error, :fetch_failed}
     end
+  end
+
+  defp activitypub?(headers) do
+    Enum.any?(headers, fn {name, value} ->
+      String.downcase(name) == "content-type" and
+        value =~ ~r{^application/(activity|ld)\+json}i
+    end)
   end
 
   # The key must be the one the signature names: `publicKey.id == keyId`.
   # Otherwise any key published under an actor URL could stand in for a
   # different keyId. Some servers publish a list of keys.
   defp extract_public_key(body, key_id) do
-    with {:ok, %{"publicKey" => keys}} <- Jason.decode(body),
-         %{"publicKeyPem" => pem} when is_binary(pem) <-
-           keys |> List.wrap() |> Enum.find(&match?(%{"id" => ^key_id}, &1)) do
+    with {:ok, %{"publicKey" => keys} = actor} <- Jason.decode(body),
+         %{"publicKeyPem" => pem} = key when is_binary(pem) <-
+           keys |> List.wrap() |> Enum.find(&match?(%{"id" => ^key_id}, &1)),
+         true <- Map.get(key, "owner", actor["id"]) == actor["id"] do
       {:ok, pem}
     else
       _ -> {:error, :invalid_actor}

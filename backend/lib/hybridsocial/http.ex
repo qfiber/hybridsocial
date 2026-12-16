@@ -24,6 +24,10 @@ defmodule Hybridsocial.HTTP do
   addresses, checking every redirect too. Leave it off only for addresses the
   operator configures, such as the search server.
 
+  `max_body_length` caps the response in bytes; `external: true` requests always
+  have a cap (5 MB), and 30 seconds in all to send the body, so that a hostile
+  server can't fill the memory or keep us waiting one byte at a time.
+
   Returns `{:ok, %Hybridsocial.HTTP.Response{}}` or
   `{:error, %Hybridsocial.HTTP.Error{}}`, mirroring HTTPoison's structs
   (fields `status_code`/`body`/`headers` and `reason`).
@@ -40,6 +44,9 @@ defmodule Hybridsocial.HTTP do
     @moduledoc false
     defstruct [:reason, :id]
   end
+
+  @max_external_body 5 * 1024 * 1024
+  @max_external_ms 30_000
 
   def get(url, headers \\ [], opts \\ []), do: request(:get, url, "", headers, opts)
   def delete(url, headers \\ [], opts \\ []), do: request(:delete, url, "", headers, opts)
@@ -61,7 +68,11 @@ defmodule Hybridsocial.HTTP do
     with {:ok, ip} <- UrlValidator.resolve(url) do
       hop_headers = if is_function(headers, 1), do: headers.(url), else: headers
       {pinned_url, pinned_headers} = pin_address(url, ip, hop_headers)
-      hop_opts = Keyword.put(opts, :follow_redirect, false)
+
+      hop_opts =
+        opts
+        |> Keyword.put(:follow_redirect, false)
+        |> Keyword.put_new(:max_body_length, @max_external_body)
 
       with {:ok, response} <- send_request(method, pinned_url, body, pinned_headers, hop_opts) do
         response = %{response | request_url: url}
@@ -131,11 +142,15 @@ defmodule Hybridsocial.HTTP do
       |> maybe_put(:params, Keyword.get(opts, :params))
       # Test seam: a `Req.Test` stub. Never passed in production code.
       |> maybe_put(:plug, Keyword.get(opts, :plug))
+      |> maybe_put(:into, capped_body(Keyword.get(opts, :max_body_length)))
       |> put_receive_timeout(opts)
       |> put_connect_options(opts)
 
     try do
       case Req.request(req_opts) do
+        {:ok, %Req.Response{private: %{body_refused: reason}}} ->
+          {:error, %Error{reason: reason}}
+
         {:ok, %Req.Response{status: status, body: rbody, headers: rheaders}} ->
           {:ok,
            %Response{
@@ -159,6 +174,30 @@ defmodule Hybridsocial.HTTP do
         else
           reraise e, __STACKTRACE__
         end
+    end
+  end
+
+  defp capped_body(nil), do: nil
+
+  defp capped_body(max) do
+    deadline = System.monotonic_time(:millisecond) + @max_external_ms
+
+    fn {:data, data}, {req, resp} ->
+      size = Req.Response.get_private(resp, :body_size, 0) + byte_size(data)
+
+      refused =
+        cond do
+          size > max -> :body_too_large
+          System.monotonic_time(:millisecond) > deadline -> :timeout
+          true -> nil
+        end
+
+      if refused do
+        {:halt, {req, Req.Response.put_private(resp, :body_refused, refused)}}
+      else
+        resp = Req.Response.put_private(resp, :body_size, size)
+        {:cont, {req, %{resp | body: [resp.body | data]}}}
+      end
     end
   end
 

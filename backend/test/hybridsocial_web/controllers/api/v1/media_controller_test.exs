@@ -3,7 +3,7 @@ defmodule HybridsocialWeb.Api.V1.MediaControllerTest do
 
   alias Hybridsocial.Accounts
 
-  @jpeg_bytes <<0xFF, 0xD8, 0xFF, 0xE0, 0::size(160)>>
+  @jpeg_bytes File.read!("test/support/fixtures/red.jpg")
 
   @valid_user_attrs %{
     "handle" => "mediatest",

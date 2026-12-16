@@ -256,11 +256,10 @@ defmodule HybridsocialWeb.Api.V1.OAuthController do
 
     with {:ok, _} <- validate_response_type(params["response_type"] || "code"),
          {:ok, app} <- validate_client(params["client_id"]),
-         :ok <- validate_redirect_uri(app, params["redirect_uri"]) do
-      # A client can never be granted more than its registration asked for,
-      # whatever the authorize request says.
-      scopes = OAuth.grantable_scopes(app, params["scope"] || params["scopes"])
-
+         :ok <- validate_redirect_uri(app, params["redirect_uri"]),
+         # A client can never be granted more than its registration asked for,
+         # whatever the authorize request says.
+         [_ | _] = scopes <- OAuth.grantable_scopes(app, params["scope"] || params["scopes"]) do
       case OAuth.create_authorization_code(
              identity.id,
              app.id,
@@ -284,6 +283,9 @@ defmodule HybridsocialWeb.Api.V1.OAuthController do
           |> json(%{error: "oauth.authorization_failed", details: format_errors(changeset)})
       end
     else
+      [] ->
+        conn |> put_status(:bad_request) |> json(%{error: "oauth.invalid_scope"})
+
       {:error, error_key} ->
         conn
         |> put_status(:bad_request)

@@ -63,4 +63,14 @@ defmodule Hybridsocial.HTTPExternalTest do
     assert {"https://remote.example/a", []} =
              HTTP.pin_address("https://remote.example/a", {203, 0, 113, 7}, [])
   end
+
+  test "gives up on a response that is too large" do
+    Req.Test.stub(__MODULE__, &Plug.Conn.send_resp(&1, 200, String.duplicate("a", 2_000)))
+
+    assert {:ok, %{body: body}} = HTTP.get(@public, [], @opts)
+    assert byte_size(body) == 2_000
+
+    assert {:error, %HTTP.Error{reason: :body_too_large}} =
+             HTTP.get(@public, [], [max_body_length: 1_000] ++ @opts)
+  end
 end

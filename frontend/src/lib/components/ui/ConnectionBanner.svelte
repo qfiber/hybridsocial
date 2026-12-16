@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
   import { clearAuth, sessionExpired, serverReachable } from '$lib/stores/auth.js';
 
   let expired = $state(false);
@@ -22,7 +21,8 @@
     if (v) {
       setTimeout(() => {
         clearAuth();
-        goto('/login?expired=1');
+        // A full load: someone else may sign in next.
+        window.location.href = '/login?expired=1';
       }, 3000);
     }
   });

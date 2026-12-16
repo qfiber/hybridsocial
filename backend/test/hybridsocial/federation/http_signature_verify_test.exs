@@ -59,7 +59,9 @@ defmodule Hybridsocial.Federation.HTTPSignatureVerifyTest do
       if Plug.Conn.get_req_header(conn, "signature") == [] do
         Plug.Conn.send_resp(conn, 401, "")
       else
-        Req.Test.json(conn, %{
+        conn
+        |> Plug.Conn.put_resp_content_type("application/activity+json")
+        |> Req.Test.json(%{
           "id" => actor,
           "publicKey" => %{"id" => key_id, "owner" => actor, "publicKeyPem" => pem}
         })

@@ -46,6 +46,18 @@
     return asked.filter((s) => app!.scopes.includes(s));
   });
 
+  // Where the access goes. The name and website are the app's own words; this
+  // is what the server checked.
+  let destination = $derived.by(() => {
+    if (redirectUri === OOB) return '';
+    try {
+      const url = new URL(redirectUri);
+      return url.host || `${url.protocol}//`;
+    } catch {
+      return redirectUri;
+    }
+  });
+
   const SCOPE_TEXT: Record<string, string> = {
     read: 'Read your account, posts, timelines, notifications and lists',
     write: 'Post, edit and delete on your behalf, and change your profile',
@@ -123,7 +135,7 @@
   }
 
   async function approve() {
-    if (submitting || !app) return;
+    if (submitting || !app || grantedScopes.length === 0) return;
     submitting = true;
     errorMessage = '';
 
@@ -238,9 +250,13 @@
             <span class="authorize-scope-desc">{describeScope(scope)}</span>
           </li>
         {:else}
-          <li><span class="authorize-scope-desc">No permissions requested.</span></li>
+          <li><span class="authorize-scope-desc">This app asked for no permission it can have, so there is nothing to authorize.</span></li>
         {/each}
       </ul>
+
+      {#if destination}
+        <p class="authorize-muted">You will be sent to <strong dir="ltr">{destination}</strong></p>
+      {/if}
 
       <p class="authorize-fineprint">
         You can revoke this access at any time from Settings → Developers.
@@ -254,7 +270,7 @@
         <button type="button" class="authorize-secondary" onclick={deny} disabled={submitting}>
           Deny
         </button>
-        <button type="button" class="authorize-primary" onclick={approve} disabled={submitting}>
+        <button type="button" class="authorize-primary" onclick={approve} disabled={submitting || grantedScopes.length === 0}>
           {submitting ? 'Authorizing…' : 'Authorize'}
         </button>
       </div>
