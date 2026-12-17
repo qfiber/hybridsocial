@@ -15,6 +15,7 @@ defmodule Hybridsocial.Media do
     Hash,
     Filter,
     Audio,
+    Conversions,
     Video,
     ImageOptimizer
   }
@@ -25,40 +26,15 @@ defmodule Hybridsocial.Media do
   """
   # sobelow_skip ["Traversal.FileModule"]
   def upload(identity_id, %Plug.Upload{path: path, filename: filename} = upload) do
-    with {:ok, binary_data} <- File.read(path),
-         {:ok, content_type} <- Validator.validate_content_type(binary_data),
-         original_size <- byte_size(binary_data),
+    with {:ok, content_type} <- Validator.file_content_type(path),
+         {:ok, %{size: original_size}} <- File.stat(path),
          :ok <- Validator.validate_file_size(original_size, content_type),
-         :ok <- Antivirus.scan(binary_data),
+         :ok <- Antivirus.scan_file(path),
          :ok <- Hash.check_upload(path),
          :ok <- Validator.strip_metadata(path),
          :ok <- maybe_sanitize_svg(path, content_type),
-         {:ok, filtered} <-
-           Filter.filter(%{path: path, filename: filename, content_type: content_type}) do
-      # Resize / recompress / strip-metadata for image uploads. Runs
-      # before the storage step so what S3 / disk sees is already the
-      # optimized blob — no second-pass post-processing job needed.
-      # Falls through with the original on any failure.
-      {final_path, final_content_type, final_size} =
-        case ImageOptimizer.optimize(path, content_type) do
-          {:ok, optimized_path, ct, size} -> {optimized_path, ct, size}
-          {:skip, ^path, ct, size} -> {path, ct, size}
-        end
-
-      # Probe video uploads for duration + frame dimensions before
-      # storage. Without this the player can't show a runtime before
-      # the file finishes downloading, which is what surfaced the
-      # "we can't detect the duration" report. Best-effort — if
-      # ffprobe is unavailable or fails we fall through with empty
-      # video meta so the upload itself still succeeds.
-      video_meta =
-        if Validator.video?(final_content_type) do
-          case Video.probe(final_path) do
-            {:ok, probe} -> probe
-            {:error, _} -> nil
-          end
-        end
-
+         {:ok, filtered, {final_path, final_content_type, final_size}, video_meta} <-
+           Conversions.run(fn -> convert(path, filename, content_type) end) do
       try do
         with {:ok, storage_path} <-
                Storage.store(
@@ -116,6 +92,38 @@ defmodule Hybridsocial.Media do
     end
   end
 
+  defp convert(path, filename, content_type) do
+    with {:ok, filtered} <-
+           Filter.filter(%{path: path, filename: filename, content_type: content_type}) do
+      # Resize / recompress / strip-metadata for image uploads. Runs
+      # before the storage step so what S3 / disk sees is already the
+      # optimized blob — no second-pass post-processing job needed.
+      # Falls through with the original on any failure.
+      {final_path, final_content_type, _size} =
+        final =
+        case ImageOptimizer.optimize(path, content_type) do
+          {:ok, optimized_path, ct, size} -> {optimized_path, ct, size}
+          {:skip, ^path, ct, size} -> {path, ct, size}
+        end
+
+      # Probe video uploads for duration + frame dimensions before
+      # storage. Without this the player can't show a runtime before
+      # the file finishes downloading, which is what surfaced the
+      # "we can't detect the duration" report. Best-effort — if
+      # ffprobe is unavailable or fails we fall through with empty
+      # video meta so the upload itself still succeeds.
+      video_meta =
+        if Validator.video?(final_content_type) do
+          case Video.probe(final_path) do
+            {:ok, probe} -> probe
+            {:error, _} -> nil
+          end
+        end
+
+      {:ok, filtered, final, video_meta}
+    end
+  end
+
   @doc false
   # Stores a poster frame for a video upload and returns its storage path, or
   # nil. Best-effort throughout: a video with no poster still uploads fine and
@@ -126,7 +134,7 @@ defmodule Hybridsocial.Media do
   # configured for rather than special-casing a second path.
   def maybe_video_poster(path, content_type, identity_id) do
     if Validator.video?(content_type) do
-      case Video.poster(path) do
+      case Conversions.run(fn -> Video.poster(path) end) do
         {:ok, poster_path} ->
           try do
             upload = %Plug.Upload{
@@ -190,12 +198,12 @@ defmodule Hybridsocial.Media do
         alt_text,
         limits
       ) do
-    with {:ok, binary_data} <- File.read(path),
-         {:ok, magic_type} <- Validator.validate_content_type(binary_data),
-         {:ok, probe} <- Audio.probe(path, magic_type),
+    with {:ok, magic_type} <- Validator.file_content_type(path),
+         {:ok, %{size: file_size}} <- File.stat(path),
+         {:ok, probe} <- Conversions.run(fn -> Audio.probe(path, magic_type) end),
          :ok <- audio_allowlist_check(probe.content_type),
          :ok <- Audio.enforce_duration(probe.duration_seconds, limits[:audio_duration]),
-         :ok <- Antivirus.scan(binary_data),
+         :ok <- Antivirus.scan_file(path),
          :ok <- Hash.check_upload(path),
          {:ok, filtered} <-
            Filter.filter(%{path: path, filename: filename, content_type: probe.content_type}),
@@ -207,7 +215,7 @@ defmodule Hybridsocial.Media do
       attrs = %{
         identity_id: identity_id,
         content_type: probe.content_type,
-        file_size: byte_size(binary_data),
+        file_size: file_size,
         storage_path: storage_path,
         processing_status: "ready",
         duration: probe.duration_seconds,

@@ -730,6 +730,8 @@
         return translate('composer.err_invalid_type');
       case 'media.infected':
         return translate('composer.err_infected');
+      case 'media.busy':
+        return translate('composer.err_busy');
       default:
         return '';
     }

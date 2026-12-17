@@ -79,6 +79,14 @@
     return ['green', 'yellow', 'red'][Math.round(n)] ?? '?';
   }
 
+  const backendMetrics = [
+    { key: 'memory_used_bytes', label: 'Memory', format: fmtBytes },
+    { key: 'memory_peak_bytes', label: 'Peak', format: fmtBytes },
+    { key: 'memory_processes_bytes', label: 'Processes', format: fmtBytes },
+    { key: 'memory_binary_bytes', label: 'Binaries', format: fmtBytes },
+    { key: 'memory_ets_bytes', label: 'Tables', format: fmtBytes },
+    { key: 'process_count', label: 'Process count', format: fmtInt },
+  ];
   const pgMetrics = [
     { key: 'connections_active', label: 'Active conns', format: fmtInt },
     { key: 'connections_idle', label: 'Idle conns', format: fmtInt },
@@ -245,6 +253,13 @@
   <section class="dash-section" aria-labelledby="dash-health">
     <h2 class="section-heading" id="dash-health">{$t('admin_dashboard.health')}</h2>
     <div class="metrics-grid">
+      <ServicePanel
+        title="Backend"
+        icon="settings"
+        service="backend"
+        metrics={backendMetrics}
+        rows={metricRows}
+      />
       <ServicePanel
         title="PostgreSQL"
         icon="database"

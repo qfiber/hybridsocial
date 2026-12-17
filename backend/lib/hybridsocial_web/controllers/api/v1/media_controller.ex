@@ -193,6 +193,16 @@ defmodule HybridsocialWeb.Api.V1.MediaController do
     })
   end
 
+  # Too many uploads being converted at once; nothing is wrong with the file.
+  defp render_upload_result(conn, {:error, :busy}, _, _, _) do
+    conn
+    |> put_status(:service_unavailable)
+    |> json(%{
+      error: "media.busy",
+      message: "The server is busy with other uploads. Please try again shortly."
+    })
+  end
+
   defp render_upload_result(conn, {:error, %Ecto.Changeset{} = changeset}, _, _, _) do
     conn
     |> put_status(:unprocessable_entity)

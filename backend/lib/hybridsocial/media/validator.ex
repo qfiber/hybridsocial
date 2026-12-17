@@ -48,6 +48,17 @@ defmodule Hybridsocial.Media.Validator do
     end
   end
 
+  @doc "Like `validate_content_type/1`, reading only the start of the file at `path`."
+  # sobelow_skip ["Traversal.FileModule"]
+  def file_content_type(path) do
+    case File.open(path, [:read, :binary], &IO.binread(&1, 1024)) do
+      {:ok, head} when is_binary(head) -> validate_content_type(head)
+      {:ok, :eof} -> {:error, :invalid_content_type}
+      {:ok, {:error, reason}} -> {:error, reason}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
   @audio_content_types ~w(audio/mpeg audio/wav audio/x-wav audio/flac audio/ogg audio/aac audio/mp4 audio/webm)
 
   @doc "Whether `content_type` is in the audio allowlist."

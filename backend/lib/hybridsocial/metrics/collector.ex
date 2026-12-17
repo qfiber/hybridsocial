@@ -1,6 +1,6 @@
 defmodule Hybridsocial.Metrics.Collector do
   @moduledoc """
-  Polls every backing service every 60s and writes one batch of
+  Polls this server and every backing service every 60s and writes one batch of
   samples. Counter-style metrics (xact_commit, in_msgs, evicted_keys)
   are stored as **per-second rates** computed from the prior tick's
   raw value, held in this GenServer's state. That makes the rate
@@ -21,6 +21,7 @@ defmodule Hybridsocial.Metrics.Collector do
   @tick_ms 60_000
 
   @services %{
+    "backend" => Probes.Backend,
     "postgres" => Probes.Postgres,
     "valkey" => Probes.Valkey,
     "nats" => Probes.Nats,

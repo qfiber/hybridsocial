@@ -17,6 +17,8 @@ defmodule Hybridsocial.Media.Backends.S3 do
 
   require Logger
 
+  alias Hybridsocial.Media.Backends.FilePut
+
   # ---------------------------------------------------------------------------
   # Behaviour callbacks
   # ---------------------------------------------------------------------------
@@ -38,22 +40,14 @@ defmodule Hybridsocial.Media.Backends.S3 do
 
     bucket = s3_bucket()
 
-    case File.read(source_path) do
-      {:ok, file_binary} ->
-        s3_opts = [content_type: content_type, acl: :public_read]
-        request = ExAws.S3.put_object(bucket, relative_path, file_binary, s3_opts)
+    headers = [{"content-type", content_type}, {"x-amz-acl", "public-read"}]
 
-        case ExAws.request(request, s3_request_overrides()) do
-          {:ok, _response} ->
-            {:ok, relative_path}
-
-          {:error, reason} ->
-            Logger.error("S3 upload failed: #{inspect(reason)}")
-            {:error, reason}
-        end
+    case FilePut.put(source_path, bucket, relative_path, headers, s3_request_overrides()) do
+      :ok ->
+        {:ok, relative_path}
 
       {:error, reason} ->
-        Logger.error("S3 file read failed: #{inspect(reason)}")
+        Logger.error("S3 upload failed: #{inspect(reason)}")
         {:error, reason}
     end
   end

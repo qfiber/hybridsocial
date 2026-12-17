@@ -5,7 +5,7 @@ defmodule Hybridsocial.Antivirus do
   files before they hit storage.
 
   Disabled by default for dev; flip on via the `clamav_enabled` config
-  flag once a `clamd` daemon is reachable. When disabled, `scan/1`
+  flag once a `clamd` daemon is reachable. When disabled, `scan_file/1`
   returns `:ok` for every input so dev environments aren't held up by
   the absence of an antivirus daemon.
 
@@ -28,7 +28,8 @@ defmodule Hybridsocial.Antivirus do
   @default_timeout_ms 30_000
 
   @doc """
-  Scans an in-memory binary. Returns:
+  Scans a file on disk by streaming its bytes to clamd in chunks, so a
+  large one is never held in memory. Returns:
 
     * `:ok` — clean (or scanning disabled)
     * `{:error, {:infected, signature_name}}` — a virus signature matched
@@ -36,20 +37,6 @@ defmodule Hybridsocial.Antivirus do
       closed (reject the upload) rather than silently accept unscanned
       bytes when scanning is enabled.
     * `{:error, reason}` — other clamd / protocol error
-  """
-  def scan(binary) when is_binary(binary) do
-    if enabled?() do
-      do_scan(binary)
-    else
-      :ok
-    end
-  end
-
-  @doc """
-  Scans a file on disk by streaming its bytes to clamd in chunks.
-  Same return contract as `scan/1`. Used by the media proxy so a
-  large fetched body can be scanned without first holding it all
-  in memory.
   """
   def scan_file(path) when is_binary(path) do
     if enabled?() do
@@ -62,36 +49,6 @@ defmodule Hybridsocial.Antivirus do
   @doc "Returns true when scanning is enabled in instance config."
   def enabled? do
     Config.get("clamav_enabled", false) == true
-  end
-
-  defp do_scan(binary) do
-    host = Config.get("clamav_host", "clamav") |> to_charlist()
-    port = Config.get("clamav_port", 3310)
-    timeout = Config.get("clamav_timeout_ms", @default_timeout_ms)
-
-    case :gen_tcp.connect(host, port, [:binary, active: false, packet: :raw], timeout) do
-      {:ok, sock} ->
-        try do
-          send_instream(sock, binary, timeout)
-        after
-          :gen_tcp.close(sock)
-        end
-
-      {:error, reason} ->
-        Logger.error("ClamAV: connection to #{host}:#{port} failed: #{inspect(reason)}")
-        {:error, :unreachable}
-    end
-  end
-
-  defp send_instream(sock, binary, timeout) do
-    with :ok <- :gen_tcp.send(sock, "zINSTREAM\0"),
-         :ok <- send_chunks(sock, binary),
-         :ok <- :gen_tcp.send(sock, <<0::32>>),
-         {:ok, raw} <- recv_response(sock, timeout) do
-      parse_response(raw)
-    else
-      {:error, reason} -> {:error, reason}
-    end
   end
 
   defp do_scan_file(path) do
@@ -135,20 +92,6 @@ defmodule Hybridsocial.Antivirus do
 
       {:error, reason} ->
         {:error, reason}
-    end
-  end
-
-  defp send_chunks(_sock, <<>>), do: :ok
-
-  defp send_chunks(sock, binary) when byte_size(binary) <= @chunk_size do
-    size = byte_size(binary)
-    :gen_tcp.send(sock, <<size::32, binary::binary>>)
-  end
-
-  defp send_chunks(sock, <<chunk::binary-size(@chunk_size), rest::binary>>) do
-    case :gen_tcp.send(sock, <<@chunk_size::32, chunk::binary>>) do
-      :ok -> send_chunks(sock, rest)
-      err -> err
     end
   end
 
