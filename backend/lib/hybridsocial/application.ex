@@ -21,6 +21,7 @@ defmodule Hybridsocial.Application do
          child_spec: Agent.child_spec(fn -> nil end),
          name: Hybridsocial.Federation.ThreadBackfill,
          partitions: 4},
+        Hybridsocial.Media.Conversions,
         # Valkey cache pool — safe in test env because it's not transactional.
         # Tests that need isolation should use Cache.flush_pattern/1 in setup.
         Hybridsocial.Cache
@@ -86,7 +87,7 @@ defmodule Hybridsocial.Application do
             Hybridsocial.Moderation.WebhookDeliveryWorker,
             # Drains the per-bot outbound webhook queue (same backoff curve)
             Hybridsocial.Bots.WebhookDeliveryWorker,
-            # Polls Postgres / Valkey / NATS / OpenSearch every 60s and
+            # Polls this server / Postgres / Valkey / NATS / OpenSearch every 60s and
             # writes samples for the admin dashboard charts.
             Hybridsocial.Metrics.Collector,
             # Daily prune of metrics rows past the retention window.

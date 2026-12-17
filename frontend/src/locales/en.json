@@ -812,6 +812,7 @@
   "composer.err_file_too_large": "File exceeds {mb} MB limit",
   "composer.err_invalid_type": "Unsupported file type",
   "composer.err_infected": "File rejected — flagged as infected",
+  "composer.err_busy": "The server is busy with other uploads. Try again in a moment",
   "composer.post_scheduled": "Post scheduled",
   "composer.post_published": "Post published",
   "composer.view_post": "View post",

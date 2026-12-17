@@ -16,46 +16,7 @@ defmodule Hybridsocial.AntivirusTest do
     :ok
   end
 
-  describe "scan/1 when disabled" do
-    test "returns :ok without contacting any daemon" do
-      Config.set("clamav_enabled", false)
-      # Even if there's no clamd anywhere, this must succeed.
-      assert :ok = Antivirus.scan("anything")
-    end
-  end
-
-  describe "scan/1 when enabled" do
-    setup do
-      port = start_fake_clamd(fn _binary -> "stream: OK" end)
-      Config.set("clamav_enabled", true)
-      Config.set("clamav_host", "127.0.0.1")
-      Config.set("clamav_port", port)
-      :ok
-    end
-
-    test "returns :ok when clamd reports clean" do
-      assert :ok = Antivirus.scan("clean payload")
-    end
-  end
-
-  describe "scan/1 when virus detected" do
-    setup do
-      port =
-        start_fake_clamd(fn _binary -> "stream: Win.Test.EICAR_HDB-1 FOUND" end)
-
-      Config.set("clamav_enabled", true)
-      Config.set("clamav_host", "127.0.0.1")
-      Config.set("clamav_port", port)
-      :ok
-    end
-
-    test "returns {:error, {:infected, signature}}" do
-      assert {:error, {:infected, "Win.Test.EICAR_HDB-1"}} =
-               Antivirus.scan("malicious payload")
-    end
-  end
-
-  describe "scan/1 when clamd is unreachable" do
+  describe "scan_file/1 when clamd is unreachable" do
     setup do
       Config.set("clamav_enabled", true)
       Config.set("clamav_host", "127.0.0.1")
@@ -65,7 +26,9 @@ defmodule Hybridsocial.AntivirusTest do
     end
 
     test "fails closed with :unreachable" do
-      assert {:error, :unreachable} = Antivirus.scan("anything")
+      tmp = write_tmp("anything")
+      assert {:error, :unreachable} = Antivirus.scan_file(tmp)
+      File.rm(tmp)
     end
   end
 
@@ -114,32 +77,6 @@ defmodule Hybridsocial.AntivirusTest do
       tmp = write_tmp(:binary.copy(<<"x">>, 200 * 1024))
       assert :ok = Antivirus.scan_file(tmp)
       File.rm(tmp)
-    end
-  end
-
-  describe "scan/1 with multi-chunk payloads" do
-    setup do
-      # 200KB → multiple INSTREAM chunks of 64KB
-      port =
-        start_fake_clamd(fn binary ->
-          # Echo the size we received in the response so we can assert
-          # the framing reassembled correctly.
-          if byte_size(binary) == 200 * 1024 do
-            "stream: OK"
-          else
-            "stream: SizeMismatch FOUND"
-          end
-        end)
-
-      Config.set("clamav_enabled", true)
-      Config.set("clamav_host", "127.0.0.1")
-      Config.set("clamav_port", port)
-      :ok
-    end
-
-    test "chunks correctly across the 64KB boundary" do
-      payload = :binary.copy(<<"x">>, 200 * 1024)
-      assert :ok = Antivirus.scan(payload)
     end
   end
 

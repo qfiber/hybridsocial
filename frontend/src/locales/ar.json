@@ -756,6 +756,7 @@
   "composer.err_file_too_large": "الملف يتجاوز حد {mb} ميغابايت",
   "composer.err_invalid_type": "نوع ملف غير مدعوم",
   "composer.err_infected": "رُفض الملف، تم تصنيفه كمصاب",
+  "composer.err_busy": "الخادم مشغول بملفات أخرى. حاول بعد قليل",
   "composer.post_scheduled": "تمت جدولة المنشور",
   "composer.post_published": "تم نشر المنشور",
   "composer.view_post": "عرض المنشور",

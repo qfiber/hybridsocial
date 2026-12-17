@@ -13,17 +13,15 @@ defmodule Hybridsocial.Media.Hash do
   """
   # sobelow_skip ["Traversal.FileModule"]
   def compute_hash(file_path) do
-    case File.read(file_path) do
-      {:ok, binary_data} ->
-        hash =
-          :crypto.hash(:sha256, binary_data)
-          |> Base.encode16(case: :lower)
+    hash =
+      file_path
+      |> File.stream!(64 * 1024)
+      |> Enum.reduce(:crypto.hash_init(:sha256), &:crypto.hash_update(&2, &1))
+      |> :crypto.hash_final()
 
-        {:ok, hash}
-
-      {:error, reason} ->
-        {:error, {:file_read_error, reason}}
-    end
+    {:ok, Base.encode16(hash, case: :lower)}
+  rescue
+    e in File.Error -> {:error, {:file_read_error, e.reason}}
   end
 
   @doc """

@@ -73,6 +73,8 @@ defmodule Hybridsocial.MixProject do
       # Federation / HTTP (Req over Finch; replaced HTTPoison/hackney,
       # which was unmaintained and carried SSRF/CRLF CVEs)
       {:req, "~> 0.5"},
+      # Limits uploads converted at once (already used by Finch)
+      {:nimble_pool, "~> 1.1"},
       # Valkey/Redis cache
       {:redix, "~> 1.5"},
       # CORS

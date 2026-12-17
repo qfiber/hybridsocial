@@ -6,19 +6,12 @@ defmodule Hybridsocial.Media.Filters.Dedupe do
   preventing duplicate storage.
   """
 
+  alias Hybridsocial.Media.Hash
+
   @doc "Rename the file to its SHA-256 content hash."
-  # sobelow_skip ["Traversal.FileModule"]
   def filter(%{path: path, filename: filename} = file_info) do
-    case File.read(path) do
-      {:ok, data} ->
-        hash = :crypto.hash(:sha256, data) |> Base.encode16(case: :lower)
-        extension = Path.extname(filename)
-        new_filename = hash <> extension
-
-        {:ok, %{file_info | filename: new_filename}}
-
-      {:error, reason} ->
-        {:error, {:file_read_error, reason}}
+    with {:ok, hash} <- Hash.compute_hash(path) do
+      {:ok, %{file_info | filename: hash <> Path.extname(filename)}}
     end
   end
 
