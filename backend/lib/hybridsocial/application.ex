@@ -16,6 +16,11 @@ defmodule Hybridsocial.Application do
         {Phoenix.PubSub, name: Hybridsocial.PubSub},
         {Task.Supervisor, name: Hybridsocial.Federation.DeliveryTaskSupervisor},
         {Task.Supervisor, name: Hybridsocial.TaskSupervisor},
+        # Loads the missing start of threads, this many at once
+        {PartitionSupervisor,
+         child_spec: Agent.child_spec(fn -> nil end),
+         name: Hybridsocial.Federation.ThreadBackfill,
+         partitions: 4},
         # Valkey cache pool — safe in test env because it's not transactional.
         # Tests that need isolation should use Cache.flush_pattern/1 in setup.
         Hybridsocial.Cache
