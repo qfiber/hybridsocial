@@ -9,12 +9,10 @@
   import { api } from '$lib/api/client.js';
   import { isStaffMember } from '$lib/stores/auth.js';
   import PostActions from './PostActions.svelte';
-  import AdminPostActions from '$lib/components/admin/AdminPostActions.svelte';
   import QuoteCard from './QuoteCard.svelte';
   import VerifiedBadge from '$lib/components/ui/VerifiedBadge.svelte';
   import RoleBadge from '$lib/components/ui/RoleBadge.svelte';
   import ProfileHoverCard from '$lib/components/ui/ProfileHoverCard.svelte';
-  import ImageLightbox from '$lib/components/ui/ImageLightbox.svelte';
   import { stripTrailingHashtags } from '$lib/utils/hashtag-footer.js';
   import { renderCustomEmojis } from '$lib/utils/custom-emoji.js';
   import DisplayName from '$lib/components/DisplayName.svelte';
@@ -912,7 +910,9 @@
           {/if}
         </div>
         {#if $isStaffMember}
-          <AdminPostActions {post} />
+          {#await import('$lib/components/admin/AdminPostActions.svelte') then { default: AdminPostActions }}
+            <AdminPostActions {post} />
+          {/await}
         {/if}
       </div>
 
@@ -1277,35 +1277,39 @@
 {/if}
 
 {#if lightboxOpen && lightboxImages.length > 0}
-  <ImageLightbox
-    images={lightboxImages}
-    bind:index={lightboxIndex}
-    postId={post.id}
-    postVisibility={post.visibility}
-    onclose={() => (lightboxOpen = false)}
-    onreply={(mediaId, mediaIndex) => {
-      lightboxOpen = false;
-      window.dispatchEvent(
-        new CustomEvent('open-composer', {
-          detail: {
-            replyTo: post,
-            targetMediaId: mediaId,
-            targetMediaIndex: mediaIndex,
-          },
-        }),
-      );
-    }}
-    onreact={handleMediaReact}
-  />
+  {#await import('$lib/components/ui/ImageLightbox.svelte') then { default: ImageLightbox }}
+    <ImageLightbox
+      images={lightboxImages}
+      bind:index={lightboxIndex}
+      postId={post.id}
+      postVisibility={post.visibility}
+      onclose={() => (lightboxOpen = false)}
+      onreply={(mediaId, mediaIndex) => {
+        lightboxOpen = false;
+        window.dispatchEvent(
+          new CustomEvent('open-composer', {
+            detail: {
+              replyTo: post,
+              targetMediaId: mediaId,
+              targetMediaIndex: mediaIndex,
+            },
+          }),
+        );
+      }}
+      onreact={handleMediaReact}
+    />
+  {/await}
 {/if}
 
 {#if parentLightboxOpen && parentLightboxImages.length > 0}
-  <ImageLightbox
-    images={parentLightboxImages}
-    bind:index={parentLightboxIndex}
-    postId={post.parent_id ?? undefined}
-    onclose={() => (parentLightboxOpen = false)}
-  />
+  {#await import('$lib/components/ui/ImageLightbox.svelte') then { default: ImageLightbox }}
+    <ImageLightbox
+      images={parentLightboxImages}
+      bind:index={parentLightboxIndex}
+      postId={post.parent_id ?? undefined}
+      onclose={() => (parentLightboxOpen = false)}
+    />
+  {/await}
 {/if}
 
 {#if editing}

@@ -8,7 +8,6 @@
   import { on } from 'svelte/events';
   import ReactionPicker from './ReactionPicker.svelte';
   import RadialReactionPicker from './RadialReactionPicker.svelte';
-  import ShareToGroupModal from './ShareToGroupModal.svelte';
   import { addToast } from '$lib/stores/toast.js';
   import { markSeen } from '$lib/utils/seen-posts.js';
   import { clearHomeFeed } from '$lib/stores/home-feed-cache.js';
@@ -1730,7 +1729,11 @@
   </div>
 </div>
 
-<ShareToGroupModal bind:open={showShareToGroup} {post} />
+{#if showShareToGroup}
+  {#await import('./ShareToGroupModal.svelte') then { default: ShareToGroupModal }}
+    <ShareToGroupModal bind:open={showShareToGroup} {post} />
+  {/await}
+{/if}
 
 {#if showDeleteConfirm}
   <div class="dialog-overlay" onclick={cancelDelete} role="dialog" aria-modal="true" aria-label={$t('post.confirm_delete_label')}>

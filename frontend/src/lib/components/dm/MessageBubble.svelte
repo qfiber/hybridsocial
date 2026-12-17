@@ -3,7 +3,6 @@
   import Avatar from '$lib/components/ui/Avatar.svelte';
   import MessageReactionPicker from '$lib/components/dm/MessageReactionPicker.svelte';
   import VoicePlayer from '$lib/components/dm/VoicePlayer.svelte';
-  import ImageLightbox from '$lib/components/ui/ImageLightbox.svelte';
   import { t } from '$lib/stores/i18n.js';
   import { addToast } from '$lib/stores/toast.js';
   import { loadReactionCatalog, resolveReaction } from '$lib/utils/message-reactions.js';
@@ -711,11 +710,13 @@
 
 {#if lightboxOpen && imageAttachments.length > 0}
   <div use:portal>
-    <ImageLightbox
-      images={imageAttachments.map((a) => ({ url: a.url, alt: a.description }))}
-      bind:index={lightboxIndex}
-      onclose={() => (lightboxOpen = false)}
-    />
+    {#await import('$lib/components/ui/ImageLightbox.svelte') then { default: ImageLightbox }}
+      <ImageLightbox
+        images={imageAttachments.map((a) => ({ url: a.url, alt: a.description }))}
+        bind:index={lightboxIndex}
+        onclose={() => (lightboxOpen = false)}
+      />
+    {/await}
   </div>
 {/if}
 

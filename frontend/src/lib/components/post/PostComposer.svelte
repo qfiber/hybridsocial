@@ -9,8 +9,6 @@
   import { currentUser, authStore } from '$lib/stores/auth.js';
   import { preferencesStore } from '$lib/stores/preferences.js';
   import { addToast } from '$lib/stores/toast.js';
-  import EmojiPicker from './EmojiPicker.svelte';
-  import ImageLightbox from '$lib/components/ui/ImageLightbox.svelte';
   import { markSeen } from '$lib/utils/seen-posts.js';
   import { locale, t } from '$lib/stores/i18n.js';
   import { ApiError } from '$lib/api/client.js';
@@ -66,13 +64,6 @@
     if (pref === 'public' || pref === 'followers' || pref === 'direct') return pref;
     return 'public';
   }
-
-  // `showFab` hides the floating "new post" button on routes where
-  // composing from scratch doesn't make sense (DMs, settings, admin)
-  // while still letting the composer be opened programmatically via
-  // the `open-composer` window event — that's how the DM→direct-post
-  // fallback works: posting is still possible, just not surfaced.
-  let { showFab = true }: { showFab?: boolean } = $props();
 
   let isOpen = $state(false);
   let content = $state('');
@@ -1541,18 +1532,6 @@
   }
 </script>
 
-<!-- Floating action button -->
-{#if !isOpen && showFab}
-  <button
-    type="button"
-    class="fab"
-    onclick={openComposer}
-    aria-label={$t('composer.compose_new')}
-  >
-    <span class="material-symbols-outlined fab-icon">edit</span>
-  </button>
-{/if}
-
 <!-- Draft banner -->
 {#if hasDraft && !isOpen}
   <div class="draft-banner">
@@ -1995,7 +1974,9 @@
             <span class="material-symbols-outlined tool-icon">mood</span>
           </button>
           {#if showEmojiPicker}
-            <EmojiPicker onselect={insertEmoji} anchor={emojiBtnEl} onclose={() => (showEmojiPicker = false)} />
+            {#await import('$lib/components/post/EmojiPicker.svelte') then { default: EmojiPicker }}
+              <EmojiPicker onselect={insertEmoji} anchor={emojiBtnEl} onclose={() => (showEmojiPicker = false)} />
+            {/await}
           {/if}
         </div>
 
@@ -2157,11 +2138,13 @@
 {/if}
 
 {#if lightboxOpen && lightboxSlides.length > 0}
-  <ImageLightbox
-    images={lightboxSlides}
-    bind:index={lightboxIndex}
-    onclose={() => (lightboxOpen = false)}
-  />
+  {#await import('$lib/components/ui/ImageLightbox.svelte') then { default: ImageLightbox }}
+    <ImageLightbox
+      images={lightboxSlides}
+      bind:index={lightboxIndex}
+      onclose={() => (lightboxOpen = false)}
+    />
+  {/await}
 {/if}
 
 {#if videoPreviewOpen && videoPreviewSrc}
@@ -2275,39 +2258,6 @@
 
   .draft-discard:hover { color: var(--color-text); background: var(--color-surface); }
 
-  .fab {
-    position: fixed;
-    inset-block-end: 24px;
-    inset-inline-end: 24px;
-    width: 56px;
-    height: 56px;
-    border-radius: 9999px;
-    background: var(--color-primary);
-    color: var(--color-on-primary);
-    border: none;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 2px 6px rgba(var(--color-primary-rgb), 0.2);
-    transition: transform 150ms ease, box-shadow 150ms ease;
-    z-index: var(--z-sticky);
-  }
-
-  .fab:hover {
-    transform: scale(1.05);
-    box-shadow: 0 3px 10px rgba(var(--color-primary-rgb), 0.28);
-  }
-
-  .fab:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 3px;
-  }
-
-  .fab-icon {
-    font-size: 24px;
-  }
-
   /* Drop zone — shown only while a file is being dragged over the
      composer. The overlay sits above the composer body so the user
      sees an unambiguous target, but `pointer-events: none` ensures
@@ -2347,16 +2297,6 @@
 
   .composer-panel.composer-drag-over {
     box-shadow: 0 0 0 2px var(--color-primary), var(--shadow-xl);
-  }
-
-  /* On mobile the BottomTabs bar already has a Compose button in
-     the centre, so the floating FAB is redundant — and worse, it
-     sits on top of the per-post action ⋯ menu and a post's right
-     edge. Hide it at the same breakpoint that shows BottomTabs. */
-  @media (max-width: 768px) {
-    .fab {
-      display: none;
-    }
   }
 
   /* ---- Backdrop ---- */

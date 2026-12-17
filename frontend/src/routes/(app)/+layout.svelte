@@ -5,7 +5,6 @@
   import AppLayout from '$lib/components/layout/AppLayout.svelte';
   import ConnectionBanner from '$lib/components/ui/ConnectionBanner.svelte';
   import StaffOtpBanner from '$lib/components/ui/StaffOtpBanner.svelte';
-  import OnboardingModal from '$lib/components/ui/OnboardingModal.svelte';
   import { authStore } from '$lib/stores/auth.js';
   import { connectNotificationStream, disconnectNotificationStream, hydrateUnreadCount } from '$lib/stores/notifications.js';
   import { connectChatStream, disconnectChatStream } from '$lib/stores/chat-stream.js';
@@ -15,20 +14,10 @@
   import CookieBanner from '$lib/components/ui/CookieBanner.svelte';
   import { syncPushSubscription } from '$lib/utils/push.js';
   import { loadFilters } from '$lib/stores/content-filters.js';
-  import PostComposer from '$lib/components/post/PostComposer.svelte';
-  import CommentsSheet from '$lib/components/post/CommentsSheet.svelte';
-  import SudoModal from '$lib/components/admin/SudoModal.svelte';
-  import KeyboardShortcutsModal from '$lib/components/ui/KeyboardShortcutsModal.svelte';
+  import LoadOnEvent from '$lib/components/ui/LoadOnEvent.svelte';
   import { installShortcuts } from '$lib/utils/shortcuts.js';
   import { onDestroy } from 'svelte';
   import { page } from '$app/state';
-
-  // The floating "+" FAB was retired in favour of an inline "New
-  // post" button at the foot of the left sidebar — see Sidebar.svelte.
-  // PostComposer still needs to be mounted globally so the
-  // `open-composer` event from anywhere (sidebar button, DM→post
-  // fallback, group/page composer triggers) opens the modal.
-  const showComposer = false;
 
   let { children } = $props();
 
@@ -116,19 +105,25 @@
   <AppLayout>
     {@render children()}
   </AppLayout>
-  <!-- Always mounted so the DM→direct-post fallback can dispatch
-       an open-composer event from /messages/new (where the FAB is
-       hidden). The FAB itself stays hidden on messages/admin/settings. -->
-  <PostComposer showFab={showComposer} />
-  <CommentsSheet />
+  <!-- Opened from anywhere (sidebar, DM→direct-post fallback, group and page
+       pages). `now`: the composer also offers to resume an unsaved draft. -->
+  <LoadOnEvent
+    event="open-composer"
+    load={() => import('$lib/components/post/PostComposer.svelte')}
+    soon
+    now={!!localStorage.getItem('hs_post_draft')}
+  />
+  <LoadOnEvent event="open-comments" load={() => import('$lib/components/post/CommentsSheet.svelte')} soon />
   <!-- Global step-up challenge: any admin-gated call outside /admin
        (moderation panel on profiles, etc.) that 403s with
        auth.sudo_required lands here so the user can unlock without
        detouring through the admin dashboard. -->
-  <SudoModal />
+  <LoadOnEvent event="admin-sudo-required" load={() => import('$lib/components/admin/SudoModal.svelte')} />
   <!-- `?` cheat sheet for the global keyboard shortcuts. -->
-  <KeyboardShortcutsModal />
+  <LoadOnEvent event="open-shortcuts-help" load={() => import('$lib/components/ui/KeyboardShortcutsModal.svelte')} />
   {#if showOnboarding}
-    <OnboardingModal onclose={() => { showOnboarding = false; }} />
+    {#await import('$lib/components/ui/OnboardingModal.svelte') then { default: OnboardingModal }}
+      <OnboardingModal onclose={() => { showOnboarding = false; }} />
+    {/await}
   {/if}
 {/if}
