@@ -358,6 +358,8 @@ defmodule Hybridsocial.Config.Registry do
     {:retention, :records, "report_retention_days", :integer, 90, min: 1, unit: :days},
     {:retention, :records, "appeal_retention_days", :integer, 90, min: 1, unit: :days},
     {:retention, :records, "takedown_retention_days", :integer, 60, min: 1, unit: :days},
+    # Read ones only.
+    {:retention, :records, "notification_retention_days", :integer, 180, min: 1, unit: :days},
     {:retention, :records, "metrics_retention_days", :integer, 30, min: 1, unit: :days},
     {:retention, :records, "backup_retention_days", :integer, 30, min: 1, unit: :days},
     # 0 keeps delivery rows forever.

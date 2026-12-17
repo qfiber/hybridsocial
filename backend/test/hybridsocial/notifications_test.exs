@@ -2,6 +2,7 @@ defmodule Hybridsocial.NotificationsTest do
   use Hybridsocial.DataCase, async: false
 
   alias Hybridsocial.Notifications
+  alias Hybridsocial.Notifications.Notification
 
   # ---------------------------------------------------------------------------
   # create_notification/1
@@ -43,6 +44,38 @@ defmodule Hybridsocial.NotificationsTest do
 
       assert {:ok, _} = notify(recipient, actor)
       assert_receive %{event: "notification"}
+    end
+  end
+
+  describe "clean-up" do
+    test "nothing is stored for accounts on other servers" do
+      [remote, actor] = for n <- ~w(remote actor), do: create_user("clean_#{n}")
+      remote |> Ecto.Changeset.change(is_local: false) |> Repo.update!()
+
+      assert notify(remote, actor) == {:ok, :skipped}
+      assert Repo.aggregate(Notification, :count) == 0
+    end
+
+    test "prune_read/1 deletes only old read ones" do
+      [recipient, actor] = for n <- ~w(recipient actor), do: create_user("clean_#{n}")
+
+      add = fn read, days ->
+        Repo.insert!(%Notification{
+          recipient_id: recipient.id,
+          actor_id: actor.id,
+          type: "follow",
+          read: read,
+          inserted_at: DateTime.add(DateTime.utc_now(), -days, :day)
+        })
+      end
+
+      add.(true, 181)
+      kept = [add.(true, 179), add.(false, 400)]
+
+      assert Notifications.prune_read(180) == 1
+
+      assert Notification |> Repo.all() |> Enum.map(& &1.id) |> Enum.sort() ==
+               kept |> Enum.map(& &1.id) |> Enum.sort()
     end
   end
 
