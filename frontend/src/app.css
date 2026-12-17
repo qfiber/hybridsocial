@@ -5,8 +5,38 @@
 /* --- Fonts ---
    Self-hosted via @fontsource-variable (imported in routes/+layout.svelte),
    so text fonts make no third-party request and don't block first paint.
-   Manrope has no Arabic glyphs; Rubik's Arabic subset covers them (the
-   browser falls back per glyph, and only downloads the subsets a page uses). */
+   Arabic is always Rubik: every stack starts with 'Arabic', which holds
+   nothing else, so the Latin font after it still draws the rest. */
+@font-face {
+  font-family: 'Arabic';
+  src: url('@fontsource-variable/rubik/files/rubik-arabic-wght-normal.woff2') format('woff2-variations');
+  font-weight: 300 900;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+/* Only the icons in use: run `node scripts/icon-font.mjs` after adding one. */
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  src: url('./lib/fonts/icons.woff2') format('woff2');
+  font-display: block;
+}
+
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 24px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+}
 
 /* --- Design Tokens --- */
 :root {
@@ -195,8 +225,8 @@
   --space-16: 4rem;
 
   /* Typography */
-  --font-headline: 'Manrope Variable', 'Rubik Variable', sans-serif;
-  --font-body: 'Manrope Variable', 'Rubik Variable', sans-serif;
+  --font-headline: 'Arabic', 'Manrope Variable', 'Rubik Variable', sans-serif;
+  --font-body: 'Arabic', 'Manrope Variable', 'Rubik Variable', sans-serif;
   --font-mono: 'Cascadia Code Variable', 'SF Mono', SFMono-Regular, Consolas, monospace;
   --font-sans: var(--font-body);  /* backward compat */
   --text-xs: 0.75rem;

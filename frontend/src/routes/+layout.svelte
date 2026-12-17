@@ -5,6 +5,7 @@
 	import '@fontsource-variable/inter';
 	import '../app.css';
 	import favicon from '$lib/assets/favicon.svg';
+	import iconFont from '$lib/fonts/icons.woff2';
 	import Analytics from '$lib/components/ui/Analytics.svelte';
 	import ExternalLinkWarning from '$lib/components/ui/ExternalLinkWarning.svelte';
 	import { onMount } from 'svelte';
@@ -109,6 +110,7 @@
 </script>
 
 <svelte:head>
+	<link rel="preload" href={iconFont} as="font" type="font/woff2" crossorigin="anonymous" />
 	<title>{ogTitle}</title>
 	{#if pageOg?.robots}
 		<meta name="robots" content={pageOg.robots} />

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { page } from '$app/state';
   import Header from './Header.svelte';
   import Sidebar from './Sidebar.svelte';
@@ -20,6 +21,10 @@
   // section of the app (with a way back) rather than a separate screen.
   const hideLeftSidebarPaths: string[] = [];
   const fullWidthPaths = ['/messages', '/admin', '/settings', '/help'];
+
+  // Below this the layout has no column for it (see the media query here), so
+  // don't mount it: it makes half a dozen requests.
+  const wide = new MediaQuery('(width > 1280px)', false);
 
   let showRightSidebar = $derived(
     !hideRightSidebarPaths.some(p => page.url.pathname.startsWith(p))
@@ -44,7 +49,7 @@
     <AnnouncementBanner />
     {@render children()}
   </main>
-  {#if showRightSidebar}
+  {#if showRightSidebar && wide.current}
     <RightSidebar />
   {/if}
 </div>
