@@ -4,6 +4,7 @@ defmodule Hybridsocial.Notifications do
   """
   import Ecto.Query
 
+  alias Hybridsocial.Accounts.Identity
   alias Hybridsocial.Repo
   alias Hybridsocial.Notifications.Notification
   alias Hybridsocial.Notifications.Preference
@@ -21,6 +22,10 @@ defmodule Hybridsocial.Notifications do
         {:ok, :skipped}
 
       Hybridsocial.Social.muted?(recipient_id, actor_id) ->
+        {:ok, :skipped}
+
+      # Their own server notifies them.
+      not local?(recipient_id) ->
         {:ok, :skipped}
 
       true ->
@@ -48,6 +53,20 @@ defmodule Hybridsocial.Notifications do
             error
         end
     end
+  end
+
+  defp local?(identity_id) do
+    Repo.exists?(from i in Identity, where: i.id == ^identity_id and i.is_local == true)
+  end
+
+  @doc "Deletes read notifications older than `days`. Unread ones are kept."
+  def prune_read(days) when is_integer(days) and days > 0 do
+    cutoff = DateTime.add(DateTime.utc_now(), -days, :day)
+
+    {count, _} =
+      Repo.delete_all(from n in Notification, where: n.read and n.inserted_at < ^cutoff)
+
+    count
   end
 
   # Fires the notification out over the user's SSE stream so the bell

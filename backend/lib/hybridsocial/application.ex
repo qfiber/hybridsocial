@@ -83,6 +83,8 @@ defmodule Hybridsocial.Application do
             Hybridsocial.Moderation.TakedownPurgeWorker,
             # Daily/weekly unread-notification digest emails (#318)
             Hybridsocial.Notifications.DigestWorker,
+            # Prunes read notifications older than notification_retention_days (default 180)
+            Hybridsocial.Notifications.RetentionWorker,
             # Drains the moderation webhook delivery queue with exponential backoff
             Hybridsocial.Moderation.WebhookDeliveryWorker,
             # Drains the per-bot outbound webhook queue (same backoff curve)

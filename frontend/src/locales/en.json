@@ -1523,6 +1523,7 @@
   "admin_settings.giphy_api_key_help": "Enables GIF search in the composer.",
   "admin_settings.report_retention_days": "Resolved reports",
   "admin_settings.appeal_retention_days": "Closed appeals",
+  "admin_settings.notification_retention_days": "Read notifications",
   "admin_settings.takedown_retention_days": "Takedown appeal window",
   "admin_settings.takedown_retention_days_help": "How long owners can appeal before taken-down content can be purged.",
   "admin_settings.metrics_retention_days": "Service metrics",
