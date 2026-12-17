@@ -398,7 +398,7 @@ defmodule Hybridsocial.Feeds do
       |> maybe_exclude_replies(include_replies)
       # A remote `published` is whatever the sender claims; a future date would
       # otherwise pin the post to the top of this feed.
-      |> where([p], coalesce(p.published_at, p.inserted_at) <= ^DateTime.utc_now())
+      |> where([p], p.published_at <= ^DateTime.utc_now())
       |> apply_global_cursor_filters(opts)
       |> Visibility.apply_suspension_filter()
       |> Visibility.apply_silence_filter()
@@ -414,14 +414,15 @@ defmodule Hybridsocial.Feeds do
 
   # Strict chronological order by *post time*. Deliberately does NOT coalesce
   # last_activity_at first (a reply/boost shouldn't bump an old post above a
-  # fresh one on a global timeline). published_at when set (scheduled posts
-  # surface at their intended time), else inserted_at for inbound/legacy rows.
+  # fresh one on a global timeline). Plain published_at, which
+  # exclude_unpublished/1 makes sure is set: wrapped in a COALESCE it can't use
+  # its index, and the feed with replies then reads the whole table.
   defp apply_global_order(query, "oldest") do
-    order_by(query, [p], asc: coalesce(p.published_at, p.inserted_at), asc: p.id)
+    order_by(query, [p], asc: p.published_at, asc: p.id)
   end
 
   defp apply_global_order(query, _newest) do
-    order_by(query, [p], desc: coalesce(p.published_at, p.inserted_at), desc: p.id)
+    order_by(query, [p], desc: p.published_at, desc: p.id)
   end
 
   # The cursor has to compare the same tuple the order uses. `apply_cursor_filters`
@@ -448,9 +449,8 @@ defmodule Hybridsocial.Feeds do
       query,
       [p],
       fragment(
-        "(COALESCE(?, ?), ?) < (?, ?)",
+        "(?, ?) < (?, ?)",
         p.published_at,
-        p.inserted_at,
         p.id,
         ^at,
         type(^id, Ecto.UUID)
@@ -463,9 +463,8 @@ defmodule Hybridsocial.Feeds do
       query,
       [p],
       fragment(
-        "(COALESCE(?, ?), ?) > (?, ?)",
+        "(?, ?) > (?, ?)",
         p.published_at,
-        p.inserted_at,
         p.id,
         ^at,
         type(^id, Ecto.UUID)

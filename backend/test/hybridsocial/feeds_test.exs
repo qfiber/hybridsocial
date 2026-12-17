@@ -247,6 +247,27 @@ defmodule Hybridsocial.FeedsTest do
                [middle.id, oldest.id]
     end
 
+    test "global_timeline with replies pages both ways through posts of the same time" do
+      author = create_user("global_replies", "global_replies@example.com")
+      at = DateTime.add(DateTime.utc_now(), -1, :hour)
+      parent = create_post(author, %{content: "parent"})
+
+      posts =
+        [parent | for(_ <- 1..2, do: create_post(author, %{content: "r", parent_id: parent.id}))]
+        |> Enum.map(&(&1 |> Ecto.Changeset.change(published_at: at) |> Repo.update!()))
+
+      [first, second, third] = posts |> Enum.map(& &1.id) |> Enum.sort(:desc)
+
+      ids = fn opts ->
+        Feeds.global_timeline([include_replies: true] ++ opts) |> Enum.map(& &1.id)
+      end
+
+      assert ids.([]) == [first, second, third]
+      assert ids.(sort: "oldest") == [third, second, first]
+      assert ids.(max_id: first) == [second, third]
+      assert ids.(min_id: third) == [first, second]
+    end
+
     test "global_timeline leaves out a post dated in the future" do
       author = create_user("global_future", "global_future@example.com")
 
@@ -533,13 +554,14 @@ defmodule Hybridsocial.FeedsTest do
     Feeds.home_timeline(viewer.id, [])
     Feeds.public_timeline(viewer_id: viewer.id)
     Feeds.global_timeline(viewer_id: viewer.id)
+    Feeds.global_timeline(viewer_id: viewer.id, include_replies: true)
     :telemetry.detach("timeline-indexes")
 
     Repo.query!("SET LOCAL enable_seqscan = off")
     Repo.query!("SET LOCAL enable_sort = off")
     plans = explain_all("")
 
-    for index <- ~w(posts_home_index posts_public_timeline_index posts_global_timeline_index),
+    for index <- ~w(posts_home_index posts_public_timeline_index posts_published_at_index),
         do: assert(plans =~ index)
   end
 
