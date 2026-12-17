@@ -7,7 +7,6 @@
   import type { MediaAttachment } from '$lib/api/types.js';
   import { addToast } from '$lib/stores/toast.js';
   import { currentUser } from '$lib/stores/auth.js';
-  import EmojiPicker from '$lib/components/post/EmojiPicker.svelte';
 
   let {
     onsend,
@@ -530,7 +529,9 @@
         </svg>
       </button>
       {#if showEmoji}
-        <EmojiPicker onselect={insertEmoji} anchor={emojiBtnEl} onclose={() => (showEmoji = false)} />
+        {#await import('$lib/components/post/EmojiPicker.svelte') then { default: EmojiPicker }}
+          <EmojiPicker onselect={insertEmoji} anchor={emojiBtnEl} onclose={() => (showEmoji = false)} />
+        {/await}
       {/if}
     </div>
 

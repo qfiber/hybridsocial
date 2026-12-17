@@ -12,7 +12,6 @@
   import { authStore, currentUser, isStaffMember } from '$lib/stores/auth.js';
   import { t } from '$lib/stores/i18n.js';
   import ProfileHeader from '$lib/components/profile/ProfileHeader.svelte';
-  import AdminProfileActions from '$lib/components/admin/AdminProfileActions.svelte';
   import Tabs from '$lib/components/ui/Tabs.svelte';
   import Modal from '$lib/components/ui/Modal.svelte';
   import FeedList from '$lib/components/feed/FeedList.svelte';
@@ -454,7 +453,9 @@
     >
       {#snippet staffActions()}
         {#if $isStaffMember && !isOwnProfile && account}
-          <AdminProfileActions {account} />
+          {#await import('$lib/components/admin/AdminProfileActions.svelte') then { default: AdminProfileActions }}
+            <AdminProfileActions {account} />
+          {/await}
         {/if}
       {/snippet}
     </ProfileHeader>

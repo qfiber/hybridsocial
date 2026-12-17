@@ -10,9 +10,10 @@
 	import ExternalLinkWarning from '$lib/components/ui/ExternalLinkWarning.svelte';
 	import { onMount } from 'svelte';
 	import { initAuth } from '$lib/stores/auth.js';
-	import { isRtl, locale } from '$lib/stores/i18n.js';
+	import { isRtl, locale, t } from '$lib/stores/i18n.js';
 	import { applyTheme, themeStore } from '$lib/stores/theme.js';
 	import { preferencesStore } from '$lib/stores/preferences.js';
+	import { addToast } from '$lib/stores/toast.js';
 	import { getInstanceInfo } from '$lib/api/instance.js';
 	import { browser, dev } from '$app/environment';
 	import { page } from '$app/stores';
@@ -61,6 +62,11 @@
 				/* unsupported or blocked (e.g. private mode) — the app works without it */
 			});
 		}
+
+		// A part that loads on demand didn't: offline, or gone since an update.
+		window.addEventListener('vite:preloadError', () =>
+			addToast($t('common.load_failed'), 'error')
+		);
 
 		applyInstanceTheme();
 

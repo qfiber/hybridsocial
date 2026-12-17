@@ -17,7 +17,6 @@
   import FeedList from '$lib/components/feed/FeedList.svelte';
   import Avatar from '$lib/components/ui/Avatar.svelte';
   import Spinner from '$lib/components/ui/Spinner.svelte';
-  import AdminProfileActions from '$lib/components/admin/AdminProfileActions.svelte';
   import { createEntityFeed } from '$lib/feed/entity-feed.svelte.js';
 
   let group = $state<GroupDetail | null>(null);
@@ -181,11 +180,13 @@
       {/snippet}
       {#snippet adminActions()}
         {#if $isStaffMember && !isOwner && group?.identity}
-          <AdminProfileActions
-            account={group.identity}
-            entity={{ kind: 'group', id: group.id, name: group.name }}
-            ondeleted={() => goto('/groups')}
-          />
+          {#await import('$lib/components/admin/AdminProfileActions.svelte') then { default: AdminProfileActions }}
+            <AdminProfileActions
+              account={group.identity}
+              entity={{ kind: 'group', id: group.id, name: group.name }}
+              ondeleted={() => goto('/groups')}
+            />
+          {/await}
         {/if}
         {#if canManage}
           <button type="button" class="btn btn-ghost icon-btn" onclick={openSettings} aria-label="Group settings" title="Group settings">

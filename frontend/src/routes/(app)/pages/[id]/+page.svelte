@@ -12,7 +12,6 @@
   import Tabs from '$lib/components/ui/Tabs.svelte';
   import FeedList from '$lib/components/feed/FeedList.svelte';
   import Spinner from '$lib/components/ui/Spinner.svelte';
-  import AdminProfileActions from '$lib/components/admin/AdminProfileActions.svelte';
   import EntityHeader from '$lib/components/entity/EntityHeader.svelte';
   import { createEntityFeed } from '$lib/feed/entity-feed.svelte.js';
   import { instanceName } from '$lib/stores/instance.js';
@@ -154,11 +153,13 @@
 
       {#snippet adminActions()}
         {#if $isStaffMember && !isOwner && pageData}
-          <AdminProfileActions
-            account={pageData}
-            entity={{ kind: 'page', id: pageData.id, name: pageData.display_name || pageData.handle }}
-            ondeleted={() => goto('/pages')}
-          />
+          {#await import('$lib/components/admin/AdminProfileActions.svelte') then { default: AdminProfileActions }}
+            <AdminProfileActions
+              account={pageData}
+              entity={{ kind: 'page', id: pageData.id, name: pageData.display_name || pageData.handle }}
+              ondeleted={() => goto('/pages')}
+            />
+          {/await}
         {/if}
         {#if canManage}
           <!-- One settings icon → PageManageModal (all admin actions). -->

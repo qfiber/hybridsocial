@@ -3,8 +3,6 @@
   import { onMount } from 'svelte';
   import { listStoryFeed, type StoryGroup, type StoryMedia } from '$lib/api/stories.js';
   import { currentUser } from '$lib/stores/auth.js';
-  import StoryViewer from './StoryViewer.svelte';
-  import StoryComposer from './StoryComposer.svelte';
 
   let groups: StoryGroup[] = $state([]);
   let loading = $state(true);
@@ -176,16 +174,20 @@
 {/snippet}
 
 {#if viewerOpen}
-  <StoryViewer
-    {groups}
-    startGroupIndex={viewerStartIndex}
-    onclose={() => { viewerOpen = false; load(); }}
-    ondelete={handleStoryDeleted}
-  />
+  {#await import('./StoryViewer.svelte') then { default: StoryViewer }}
+    <StoryViewer
+      {groups}
+      startGroupIndex={viewerStartIndex}
+      onclose={() => { viewerOpen = false; load(); }}
+      ondelete={handleStoryDeleted}
+    />
+  {/await}
 {/if}
 
 {#if composerOpen}
-  <StoryComposer onclose={() => composerOpen = false} oncreated={handleStoryCreated} />
+  {#await import('./StoryComposer.svelte') then { default: StoryComposer }}
+    <StoryComposer onclose={() => composerOpen = false} oncreated={handleStoryCreated} />
+  {/await}
 {/if}
 
 <style>

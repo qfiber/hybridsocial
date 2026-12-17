@@ -17,7 +17,6 @@
   import { getPostContext, mergeReplies, createPost } from '$lib/api/statuses.js';
   import { ApiError } from '$lib/api/client.js';
   import ThreadedReplies from './ThreadedReplies.svelte';
-  import EmojiPicker from './EmojiPicker.svelte';
   import Avatar from '$lib/components/ui/Avatar.svelte';
   import { currentUser } from '$lib/stores/auth.js';
   import { t } from '$lib/stores/i18n.js';
@@ -513,11 +512,13 @@
           </button>
         </div>
         {#if showEmoji}
-          <EmojiPicker
-            anchor={emojiBtnEl}
-            onselect={insertEmoji}
-            onclose={() => (showEmoji = false)}
-          />
+          {#await import('$lib/components/post/EmojiPicker.svelte') then { default: EmojiPicker }}
+            <EmojiPicker
+              anchor={emojiBtnEl}
+              onselect={insertEmoji}
+              onclose={() => (showEmoji = false)}
+            />
+          {/await}
         {/if}
       </div>
     {/if}

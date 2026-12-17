@@ -9,7 +9,6 @@
   import VerifiedBadge from '$lib/components/ui/VerifiedBadge.svelte';
   import RoleBadge from '$lib/components/ui/RoleBadge.svelte';
   import AccountTypeIndicator from '$lib/components/ui/AccountTypeIndicator.svelte';
-  import ImageLightbox from '$lib/components/ui/ImageLightbox.svelte';
   import DisplayName from '$lib/components/DisplayName.svelte';
   import { renderCustomEmojis } from '$lib/utils/custom-emoji.js';
   import { filterBadges, type Badge } from '$lib/utils/badges.js';
@@ -354,11 +353,13 @@
 </div>
 
 {#if lightboxOpen}
-  <ImageLightbox
-    images={lightboxImages}
-    bind:index={lightboxIndex}
-    onclose={() => (lightboxOpen = false)}
-  />
+  {#await import('$lib/components/ui/ImageLightbox.svelte') then { default: ImageLightbox }}
+    <ImageLightbox
+      images={lightboxImages}
+      bind:index={lightboxIndex}
+      onclose={() => (lightboxOpen = false)}
+    />
+  {/await}
 {/if}
 
 <Modal bind:open={showReportModal} title={$t('profile.report_title', { handle: account.acct || account.handle })} onclose={cancelReport}>

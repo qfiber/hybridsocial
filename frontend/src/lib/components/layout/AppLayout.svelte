@@ -4,7 +4,6 @@
   import { page } from '$app/state';
   import Header from './Header.svelte';
   import Sidebar from './Sidebar.svelte';
-  import RightSidebar from './RightSidebar.svelte';
   import BottomTabs from './BottomTabs.svelte';
   import AnnouncementBanner from './AnnouncementBanner.svelte';
   import AppBanner from './AppBanner.svelte';
@@ -50,7 +49,9 @@
     {@render children()}
   </main>
   {#if showRightSidebar && wide.current}
-    <RightSidebar />
+    {#await import('./RightSidebar.svelte') then { default: RightSidebar }}
+      <RightSidebar />
+    {/await}
   {/if}
 </div>
 <BottomTabs />
