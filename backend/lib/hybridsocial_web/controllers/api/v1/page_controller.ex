@@ -5,7 +5,7 @@ defmodule HybridsocialWeb.Api.V1.PageController do
   alias Hybridsocial.Pages
   alias Hybridsocial.Social
   import HybridsocialWeb.Helpers.Pagination, only: [clamp_limit: 1]
-  import Ecto.Query, only: [where: 3, order_by: 3, limit: 2]
+  import Ecto.Query, only: [where: 3, limit: 2]
 
   # ---------------------------------------------------------------------------
   # Page CRUD
@@ -132,9 +132,7 @@ defmodule HybridsocialWeb.Api.V1.PageController do
           |> where([p], is_nil(p.hidden_at))
           |> where([p], not is_nil(p.published_at))
           |> Visibility.apply_post_visibility(viewer_id)
-          |> maybe_apply_cursor(cursor)
-          # Pinned posts at the top — same pattern as group_timeline.
-          |> order_by([p], desc: p.is_pinned, desc: p.inserted_at)
+          |> Hybridsocial.Feeds.pinned_first(max_id: cursor)
           |> limit(^limit)
           |> Hybridsocial.Repo.all()
           # PostSerializer reads `post.identity.show_badge` etc.; an
@@ -154,15 +152,6 @@ defmodule HybridsocialWeb.Api.V1.PageController do
           end
 
         json(conn, %{data: serialized, next_cursor: next_cursor, prev_cursor: nil})
-    end
-  end
-
-  defp maybe_apply_cursor(query, nil), do: query
-
-  defp maybe_apply_cursor(query, cursor) when is_binary(cursor) do
-    case Hybridsocial.Repo.get(Hybridsocial.Social.Post, cursor) do
-      %{inserted_at: ts} -> where(query, [p], p.inserted_at < ^ts)
-      _ -> query
     end
   end
 
