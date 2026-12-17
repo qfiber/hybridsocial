@@ -14,7 +14,7 @@
   import { page } from '$app/state';
   import { pushState } from '$app/navigation';
   import type { Post } from '$lib/api/types.js';
-  import { getPostContext, createPost } from '$lib/api/statuses.js';
+  import { getPostContext, mergeReplies, createPost } from '$lib/api/statuses.js';
   import { ApiError } from '$lib/api/client.js';
   import ThreadedReplies from './ThreadedReplies.svelte';
   import EmojiPicker from './EmojiPicker.svelte';
@@ -27,6 +27,7 @@
 
   let post = $state<Post | null>(null);
   let descendants = $state<Post[]>([]);
+  let next = $state<string | null>(null);
   let loading = $state(false);
   let loadError = $state(false);
 
@@ -51,15 +52,28 @@
     loading = true;
     loadError = false;
     descendants = [];
+    next = null;
     try {
       const context = await getPostContext(target.id);
       // Ignore a response for a post the sheet has since moved away from.
-      if (post?.id === target.id) descendants = context.descendants ?? [];
+      if (post?.id === target.id) {
+        descendants = context.descendants ?? [];
+        next = context.next ?? null;
+      }
     } catch {
       if (post?.id === target.id) loadError = true;
     } finally {
       if (post?.id === target.id) loading = false;
     }
+  }
+
+  async function loadMore() {
+    const target = post;
+    if (!target || !next) return;
+    const context = await getPostContext(target.id, { after: next });
+    if (post?.id !== target.id) return;
+    descendants = mergeReplies(descendants, context.descendants);
+    next = context.next ?? null;
   }
 
   async function focusInput() {
@@ -369,7 +383,7 @@
     if (e.key === 'Escape' && !showEmoji && !replyTarget) close();
   }
 
-  let count = $derived(descendants.length);
+  let count = $derived(next && post ? Math.max(post.reply_count, descendants.length) : descendants.length);
 </script>
 
 <svelte:window onkeydown={open ? onKey : undefined} />
@@ -420,7 +434,12 @@
           <p>{$t('comments.empty')}</p>
         </div>
       {:else}
-        <ThreadedReplies {descendants} rootPostId={post.id} rootAccountId={post.account.id} />
+        <ThreadedReplies
+          {descendants}
+          rootPostId={post.id}
+          rootAccountId={post.account.id}
+          loadMore={next ? loadMore : undefined}
+        />
       {/if}
     </div>
 

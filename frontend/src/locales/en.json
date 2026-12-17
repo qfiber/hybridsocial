@@ -590,6 +590,7 @@
   "explore.empty_community": "Nobody here has shared a post recently",
   "explore.shared_by": "Shared by {names}",
   "explore.shared_by_more": "{count} more",
+  "thread.load_more": "Show more replies",
   "thread.show_replies.one": "Show 1 more reply",
   "thread.show_replies.other": "Show {count} more replies",
   "lightbox.comment_on_image": "Comment on this image",

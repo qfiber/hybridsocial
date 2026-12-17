@@ -16,6 +16,10 @@ config :hybridsocial,
   nats_port: 4222,
   nats_monitoring_port: 8222
 
+# PostgreSQL compiles a query it finds expensive, which took longer than the
+# timelines themselves. It pays off only for queries that run for seconds.
+config :hybridsocial, Hybridsocial.Repo, parameters: [jit: "off"]
+
 # Register custom MIME types so Phoenix's `accepts` plug recognizes
 # them. event-stream covers SSE; the two ActivityPub types are
 # required so federation actor + collection endpoints can negotiate

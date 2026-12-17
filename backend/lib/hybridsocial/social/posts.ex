@@ -10,6 +10,7 @@ defmodule Hybridsocial.Social.Posts do
   alias Hybridsocial.Config
 
   @default_page_size 20
+  @max_thread 1000
 
   # --- Post CRUD ---
 
@@ -1212,46 +1213,103 @@ defmodule Hybridsocial.Social.Posts do
     end
   end
 
-  def get_thread(post_id) do
+  @doc """
+  The posts above `post_id` and the replies below it, as far as the viewer may
+  read them. A soft-deleted ancestor is kept, for the caller to show as removed.
+
+  Replies come oldest first, `:limit` at a time (1000 unless given). When there
+  are more, `next` is the `:after` of the next page, which has no ancestors.
+  """
+  def get_thread(post_id, viewer_id, opts \\ []) do
     case get_post(post_id) do
       nil ->
         {:error, :not_found}
 
       post ->
-        # Walk up the parent chain to get true ancestors
-        ancestors = collect_ancestors(post, [])
+        limit = opts |> Keyword.get(:limit, @max_thread) |> max(1) |> min(@max_thread)
+        after_id = Keyword.get(opts, :after)
+        replies = thread_replies(post.id, after_id, limit)
 
-        # Descendants: direct replies to this post, and their children
-        descendants =
-          Post
-          |> where([p], is_nil(p.deleted_at))
-          |> where([p], p.parent_id == ^post_id or p.root_id == ^post_id)
-          |> where([p], p.id != ^post.id)
-          |> order_by([p], asc: p.published_at)
-          |> Repo.all()
-          |> Repo.preload(:identity)
-
-        {:ok, %{ancestors: ancestors, descendants: descendants}}
+        {:ok,
+         %{
+           ancestors: if(after_id, do: [], else: post |> ancestors() |> readable(viewer_id)),
+           descendants: readable(replies, viewer_id),
+           next: if(length(replies) == limit, do: List.last(replies).id)
+         }}
     end
   end
 
-  # Walk up parent chain to collect true ancestors (max 20 to prevent loops)
-  # Includes soft-deleted posts so they render as tombstones
-  defp collect_ancestors(%{parent_id: nil}, acc), do: Enum.reverse(acc)
-  defp collect_ancestors(_, acc) when length(acc) >= 20, do: Enum.reverse(acc)
+  defp thread_replies(post_id, after_id, limit) do
+    query =
+      from p in Post,
+        where: is_nil(p.deleted_at) and p.id != ^post_id,
+        where: p.parent_id == ^post_id or p.root_id == ^post_id,
+        order_by: [asc: coalesce(p.published_at, p.inserted_at), asc: p.id],
+        limit: ^limit,
+        preload: :identity
 
-  defp collect_ancestors(%{parent_id: parent_id}, acc) when is_binary(parent_id) do
-    case Repo.get(Post, parent_id) do
-      nil ->
-        Enum.reverse(acc)
+    query =
+      if after_id do
+        where(
+          query,
+          [p],
+          fragment(
+            "(COALESCE(?, ?), ?) > (SELECT COALESCE(c.published_at, c.inserted_at), c.id FROM posts c WHERE c.id = ?)",
+            p.published_at,
+            p.inserted_at,
+            p.id,
+            type(^after_id, Ecto.UUID)
+          )
+        )
+      else
+        query
+      end
 
-      parent ->
-        parent = Repo.preload(parent, :identity)
-        collect_ancestors(parent, [parent | acc])
-    end
+    Repo.all(query)
   end
 
-  defp collect_ancestors(_, acc), do: Enum.reverse(acc)
+  # From the top down, 20 at most so that a loop ends.
+  defp ancestors(%Post{parent_id: nil}), do: []
+
+  defp ancestors(%Post{parent_id: parent_id}) do
+    %{rows: rows} =
+      Repo.query!(
+        """
+        WITH RECURSIVE up AS (
+          SELECT id, parent_id, 1 AS depth FROM posts WHERE id = $1
+          UNION ALL
+          SELECT p.id, p.parent_id, up.depth + 1 FROM posts p JOIN up ON p.id = up.parent_id
+          WHERE up.depth < 20
+        )
+        SELECT id, depth FROM up
+        """,
+        [Ecto.UUID.dump!(parent_id)]
+      )
+
+    depth = Map.new(rows, fn [id, depth] -> {Ecto.UUID.load!(id), depth} end)
+
+    from(p in Post, where: p.id in ^Map.keys(depth), preload: :identity)
+    |> Repo.all()
+    |> Enum.sort_by(&depth[&1.id], :desc)
+  end
+
+  @doc "`viewer_can_read?/2` for many posts with one query."
+  def readable([], _viewer_id), do: []
+
+  def readable(posts, viewer_id) do
+    ids = readable_ids(Enum.map(posts, & &1.id), viewer_id)
+    Enum.filter(posts, &MapSet.member?(ids, &1.id))
+  end
+
+  @doc "Of the given post ids, those the viewer may read, as a MapSet."
+  def readable_ids(ids, viewer_id) do
+    from(p in Post, where: p.id in ^ids)
+    |> Hybridsocial.Feeds.Visibility.exclude_locked_for_anonymous(viewer_id)
+    |> Hybridsocial.Feeds.Visibility.apply_post_visibility(viewer_id)
+    |> select([p], p.id)
+    |> Repo.all()
+    |> MapSet.new()
+  end
 
   def get_revisions(post_id) do
     PostRevision

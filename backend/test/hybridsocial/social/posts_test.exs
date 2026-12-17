@@ -246,7 +246,7 @@ defmodule Hybridsocial.Social.PostsTest do
     end
   end
 
-  describe "get_thread/1" do
+  describe "get_thread/3" do
     test "returns ancestors and descendants" do
       identity = create_user("threaduser", "thread@test.com")
 
@@ -266,9 +266,60 @@ defmodule Hybridsocial.Social.PostsTest do
           "root_id" => root.id
         })
 
-      assert {:ok, thread} = Posts.get_thread(reply1.id)
+      assert {:ok, thread} = Posts.get_thread(reply1.id, identity.id)
       assert length(thread.ancestors) >= 1
       assert length(thread.descendants) >= 1
+    end
+
+    test "gives the posts above from the top down, and the replies in pages" do
+      author = create_user("threadpages")
+
+      reply = fn parent, n ->
+        {:ok, post} =
+          Posts.create_post(author.id, %{"content" => "r#{n}", "parent_id" => parent.id})
+
+        post
+      end
+
+      {:ok, root} = Posts.create_post(author.id, %{"content" => "root"})
+      chain = Enum.scan(1..3, root, fn n, parent -> reply.(parent, n) end)
+      ids = Enum.map(chain, & &1.id)
+
+      assert {:ok, %{ancestors: above}} = Posts.get_thread(List.last(ids), nil)
+      assert Enum.map(above, & &1.id) == [root.id | Enum.take(ids, 2)]
+
+      assert {:ok, %{descendants: first, next: next}} = Posts.get_thread(root.id, nil, limit: 2)
+      assert Enum.map(first, & &1.id) == Enum.take(ids, 2)
+
+      assert {:ok, %{ancestors: [], descendants: rest, next: nil}} =
+               Posts.get_thread(root.id, nil, limit: 2, after: next)
+
+      assert Enum.map(rest, & &1.id) == Enum.drop(ids, 2)
+    end
+
+    test "reads who may see each post in one go, with the same answers as one by one" do
+      author = create_user("threadauthor")
+      friend = create_user("threadfriend")
+      stranger = create_user("threadstranger")
+      {:ok, _} = Hybridsocial.Social.follow(friend.id, author.id)
+      {:ok, root} = Posts.create_post(author.id, %{"content" => "root"})
+
+      for visibility <- ~w(public followers direct) do
+        {:ok, _} =
+          Posts.create_post(author.id, %{
+            "content" => "@threadstranger #{visibility}",
+            "visibility" => visibility,
+            "parent_id" => root.id
+          })
+      end
+
+      replies = Repo.all(from p in Hybridsocial.Social.Post, where: p.parent_id == ^root.id)
+      assert length(replies) == 3
+
+      for viewer <- [nil, author.id, friend.id, stranger.id] do
+        assert Enum.map(Posts.readable(replies, viewer), & &1.id) ==
+                 replies |> Enum.filter(&Posts.viewer_can_read?(&1, viewer)) |> Enum.map(& &1.id)
+      end
     end
   end
 
