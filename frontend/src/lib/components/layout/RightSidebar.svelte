@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
   import { api } from '$lib/api/client.js';
+  import { getInstanceDetails } from '$lib/api/instance.js';
   import { addToast } from '$lib/stores/toast.js';
   import { getPromotedUsers, getPromotionPricing, purchasePromotion, formatPrice } from '$lib/api/promotions.js';
   import type { PromotedUser, PromotionPricing } from '$lib/api/promotions.js';
@@ -231,11 +232,7 @@
     // Instance meta for the footer. Non-blocking — if this 404s or
     // errors, the footer just omits the version/source line.
     try {
-      const info = await api.get<{
-        version?: string;
-        source_url?: string;
-        build?: { sha?: string; date?: string };
-      }>('/api/v1/instance/info');
+      const info = await getInstanceDetails();
       if (info?.version) instanceVersion = info.version;
       if (info?.source_url) instanceSourceUrl = info.source_url;
       // The exact commit the running build was made from. 'dev' = a build

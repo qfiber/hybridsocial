@@ -1,5 +1,6 @@
 import { writable, derived, get } from 'svelte/store';
-import { api } from '$lib/api/client.js';
+import { api, ApiError } from '$lib/api/client.js';
+import { initializeI18n } from './i18n.js';
 import { getCurrentUser } from '$lib/api/auth.js';
 import type { Identity } from '$lib/api/types.js';
 import { browser } from '$app/environment';
@@ -157,9 +158,20 @@ export async function logout(): Promise<void> {
   window.location.href = '/login';
 }
 
-export async function initAuth(): Promise<void> {
-  const state = get(authStore);
-  if (state.initialized) return;
+let starting: Promise<void> | null = null;
+
+/** Restores the session and loads the language. Safe to call more than once. */
+export function initAuth(): Promise<void> {
+  starting ??= start();
+  return starting;
+}
+
+async function start(): Promise<void> {
+  // Signed in or not, pages show once this ends, so they never show in the
+  // wrong language first.
+  const language = initializeI18n().catch(() => {});
+
+  if (get(authStore).initialized) return language;
 
   if (!browser) {
     authStore.update((s) => ({ ...s, initialized: true }));
@@ -168,7 +180,6 @@ export async function initAuth(): Promise<void> {
 
   authStore.update((s) => ({ ...s, loading: true }));
 
-  const { ApiError } = await import('$lib/api/client.js');
   const isAuthError = (e: unknown) =>
     e instanceof ApiError && (e.status === 401 || e.status === 403);
 
@@ -190,12 +201,14 @@ export async function initAuth(): Promise<void> {
 
       const result = await api.refresh();
       if (result !== 'ok') {
+        await language;
         authStore.update((s) => ({ ...s, user: null, loading: false, initialized: true }));
         return;
       }
       user = await getCurrentUser();
     }
 
+    await language;
     authStore.update((s) => ({
       ...s,
       user,
@@ -232,6 +245,7 @@ export async function initAuth(): Promise<void> {
       );
     } catch { /* preferences not critical */ }
   } catch (err: unknown) {
+    await language;
     if (isAuthError(err)) {
       // No valid session — user is not logged in
       authStore.update((s) => ({ ...s, user: null, loading: false, initialized: true }));

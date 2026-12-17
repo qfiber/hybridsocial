@@ -10,7 +10,7 @@
 	import ExternalLinkWarning from '$lib/components/ui/ExternalLinkWarning.svelte';
 	import { onMount } from 'svelte';
 	import { initAuth } from '$lib/stores/auth.js';
-	import { initializeI18n, isRtl, locale } from '$lib/stores/i18n.js';
+	import { isRtl, locale } from '$lib/stores/i18n.js';
 	import { applyTheme, themeStore } from '$lib/stores/theme.js';
 	import { preferencesStore } from '$lib/stores/preferences.js';
 	import { getInstanceInfo } from '$lib/api/instance.js';
@@ -62,8 +62,10 @@
 			});
 		}
 
-		// Initialize i18n (auto-detects browser locale)
-		await initializeI18n();
+		applyInstanceTheme();
+
+		// The session, together with the language (auto-detected)
+		await initAuth();
 
 		// Tell the service worker the interface language, so push notifications
 		// are worded in it (sw.js keeps the last one it was told).
@@ -74,20 +76,18 @@
 					.catch(() => {});
 			});
 		}
+	});
 
-		// Initialize auth (restore session from storage)
-		await initAuth();
-
-		// Load instance theme
+	// The colours are already right from the server's <style>; this adds the
+	// logo, the browser bar's colour and following the OS.
+	async function applyInstanceTheme() {
 		try {
-			const info = await getInstanceInfo();
-			if (info.theme) {
-				applyTheme(info.theme);
-			}
+			const { theme } = data?.instance ?? (await getInstanceInfo());
+			if (theme) applyTheme(theme);
 		} catch {
 			// Instance info not available yet — use defaults
 		}
-	});
+	}
 
 	// Reactively set dir + lang on <html> from the active locale. dir drives
 	// RTL/LTR layout; lang (previously hardcoded en in app.html) is needed for
@@ -100,10 +100,11 @@
 	});
 
 	// Compact feed density (Settings > Appearance); PostCard and the feed
-	// list key their tighter spacing off this attribute.
+	// list key their tighter spacing off this attribute. Otherwise the instance's.
 	$effect(() => {
 		if (browser) {
-			if ($preferencesStore.compact_mode) document.documentElement.dataset.density = 'compact';
+			const density = $preferencesStore.compact_mode ? 'compact' : $themeStore?.density;
+			if (density) document.documentElement.dataset.density = density;
 			else delete document.documentElement.dataset.density;
 		}
 	});

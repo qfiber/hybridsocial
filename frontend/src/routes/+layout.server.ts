@@ -1,4 +1,5 @@
 import type { LayoutServerLoad } from './$types';
+import type { ThemeConfig } from '$lib/api/types.js';
 import { env } from '$env/dynamic/private';
 
 // Fetch the public instance info at SSR time so the root layout can render
@@ -9,7 +10,7 @@ import { env } from '$env/dynamic/private';
 // Uses the internal backend URL (Docker network) rather than a relative
 // path, which would hairpin out through the public edge during SSR. Falls
 // back gracefully to no instance data if the backend is unreachable.
-export const load: LayoutServerLoad = async ({ fetch, cookies }) => {
+export const load: LayoutServerLoad = async ({ fetch, cookies, locals }) => {
   // Whether a session may exist, so the app can hold a logged-in visitor's page
   // for auth rather than flashing the logged-out view. The cookie is httpOnly, so
   // only the server can see it.
@@ -30,6 +31,7 @@ export const load: LayoutServerLoad = async ({ fetch, cookies }) => {
 
     const info = (await res.json()) as Record<string, unknown>;
     const theme = (info.theme as Record<string, unknown> | null) ?? null;
+    locals.theme = theme;
 
     return {
       hasSession,
@@ -46,6 +48,10 @@ export const load: LayoutServerLoad = async ({ fetch, cookies }) => {
           (info.og_image_url as string) || (theme?.og_image_url as string) || null,
         og_image_width: (info.og_image_width as number) ?? null,
         og_image_height: (info.og_image_height as number) ?? null,
+        // So the browser doesn't ask for the same details again.
+        theme: theme as ThemeConfig | null,
+        analytics: info.analytics ?? null,
+        apps: info.apps ?? null,
         // Derived from the favicon at upload (backend Media.AppIcons); null
         // keeps the built-in icons.
         app_icons: (info.app_icons as { apple_touch?: string } | null) ?? null

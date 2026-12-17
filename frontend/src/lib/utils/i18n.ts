@@ -11,6 +11,7 @@
  */
 
 import en from '../../locales/en.json';
+import meta from '../../locales/meta.json';
 
 type Translations = Record<string, string>;
 
@@ -22,7 +23,7 @@ let currentLocale = 'en';
 let englishTranslations: Translations = en;
 let translations: Translations = en;
 let loadedLocales: Record<string, Translations> = { en };
-let availableLocales: { code: string; name: string; nativeName: string; rtl?: boolean }[] = [];
+let availableLocales: { code: string; name: string; nativeName: string; rtl?: boolean }[] = meta;
 
 /**
  * CLDR plural categories, widest → narrowest. English uses one/other;
@@ -106,20 +107,6 @@ export function tError(errorKey: string): string {
   const translated = t(`error.${errorKey}`);
   if (translated !== `error.${errorKey}`) return translated;
   return ERROR_FALLBACKS[errorKey] || 'Something went wrong. Please try again.';
-}
-
-/**
- * Load locale metadata from meta.json.
- * This file lists all available languages.
- */
-async function loadLocaleMeta(): Promise<void> {
-  try {
-    const module = await import('../../locales/meta.json');
-    availableLocales = module.default || [];
-  } catch {
-    // No meta.json — default to English only
-    availableLocales = [{ code: 'en', name: 'English', nativeName: 'English' }];
-  }
 }
 
 /**
@@ -239,10 +226,9 @@ export function getLocaleCompleteness(locale: string): number {
 }
 
 /**
- * Initialize i18n — load meta, detect locale, load translations.
+ * Initialize i18n — detect locale, load translations.
  */
 export async function initI18n(): Promise<void> {
-  await loadLocaleMeta();
   const locale = detectBrowserLocale();
   await setLocale(locale);
 }

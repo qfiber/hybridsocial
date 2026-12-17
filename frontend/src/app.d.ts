@@ -3,7 +3,10 @@
 declare global {
 	namespace App {
 		// interface Error {}
-		// interface Locals {}
+		interface Locals {
+			// The instance's colours, for the first paint (hooks.server.ts).
+			theme?: Record<string, unknown> | null;
+		}
 		// interface PageData {}
 		interface PageState {
 			// The mobile More sheet is open (shallow routing, BottomTabs.svelte).
