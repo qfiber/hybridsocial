@@ -1,5 +1,5 @@
 import { writable, derived, get } from 'svelte/store';
-import { api } from '$lib/api/client.js';
+import { getInstanceDetails } from '$lib/api/instance.js';
 import { locale } from './i18n.js';
 
 // Per-post translation preferences and instance capability.
@@ -55,7 +55,7 @@ export async function loadTranslationConfig(): Promise<void> {
   if (loaded) return;
   loaded = true;
   try {
-    const info = await api.get<{ translation_enabled?: boolean }>('/api/v1/instance/info');
+    const info = await getInstanceDetails();
     translationEnabled.set(!!info.translation_enabled);
   } catch {
     // Leave disabled — a failed probe just means no Translate button, which is

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { browser } from '$app/environment';
+  import { page } from '$app/state';
   import { getInstanceInfo } from '$lib/api/instance.js';
   import { instanceName } from '$lib/stores/instance.js';
 
@@ -33,7 +34,7 @@
 
     // Fetch app URLs from instance info
     try {
-      const info = await getInstanceInfo();
+      const info = page.data.instance ?? (await getInstanceInfo());
       const apps = (info as any).apps;
       if (!apps || !apps.banner_enabled) return;
 

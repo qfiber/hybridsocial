@@ -20,7 +20,7 @@
 
   onMount(async () => {
     try {
-      const info = await getInstanceInfo();
+      const info = page.data.instance ?? (await getInstanceInfo());
       if (info.analytics) {
         config = info.analytics as AnalyticsConfig;
       }

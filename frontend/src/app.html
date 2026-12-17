@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode-default="%hs.mode%">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<script nonce="%sveltekit.nonce%">
 			// No-FOUC theme boot: set data-theme before first paint from the
-			// last-known instance mode (cached by applyTheme) resolving 'auto'
+			// last-known mode (cached by applyTheme), or else the instance's, resolving 'auto'
 			// against the OS. Default is 'auto' so dark-OS visitors get dark
 			// immediately. applyTheme() re-asserts this after instance info loads.
 			// Also seed the theme-color meta so the mobile browser chrome / URL
@@ -27,7 +27,8 @@
 					meta.content = cached;
 				}
 				try {
-					var mode = localStorage.getItem('hs-theme-mode') || 'auto';
+					var mode = localStorage.getItem('hs-theme-mode') ||
+						document.documentElement.getAttribute('data-mode-default');
 					var dark = mode === 'dark' || (mode === 'auto' &&
 						window.matchMedia('(prefers-color-scheme: dark)').matches);
 					document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
@@ -40,6 +41,7 @@
 		<link rel="manifest" href="/manifest.json">
 		<meta name="mobile-web-app-capable" content="yes">
 		<meta name="apple-mobile-web-app-status-bar-style" content="default">
+		%hs.theme%
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
