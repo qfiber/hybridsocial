@@ -67,6 +67,10 @@ jobs:
         working-directory: frontend/
         run: node scripts/icon-font.mjs --check
 
+      - name: Test the live connection
+        working-directory: frontend/
+        run: node --experimental-strip-types --test scripts/user-stream.test.mjs
+
   test:
     name: Test (partition ${{ matrix.partition }})
     runs-on: ubuntu-latest
