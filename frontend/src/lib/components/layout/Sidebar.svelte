@@ -192,7 +192,7 @@
     text-decoration: none;
     font-family: var(--font-body);
     font-size: var(--text-base);
-    font-weight: 500;
+    font-weight: 600;
     transition: background var(--transition-fast), color var(--transition-fast);
     white-space: nowrap;
   }

@@ -258,9 +258,16 @@
   let visibilityObs: IntersectionObserver | null = null;
   let containerEl: HTMLElement | undefined = $state();
 
-  onMount(() => {
-    loadWaveform();
+  // A feed holds many clips; nothing is fetched for one that hasn't been seen.
+  let seen = $state(false);
 
+  function show() {
+    if (seen) return;
+    seen = true;
+    loadWaveform();
+  }
+
+  onMount(() => {
     if (canvasEl && typeof ResizeObserver !== 'undefined') {
       resizeObs = new ResizeObserver(() => drawWaveform());
       resizeObs.observe(canvasEl);
@@ -274,7 +281,10 @@
       visibilityObs = new IntersectionObserver(
         (entries) => {
           for (const entry of entries) {
-            if (entry.isIntersecting) continue;
+            if (entry.isIntersecting) {
+              show();
+              continue;
+            }
             if (!audioEl) continue;
             if (audioEl.paused || audioEl.ended) continue;
             audioEl.pause();
@@ -283,6 +293,8 @@
         { threshold: 0.1 },
       );
       visibilityObs.observe(containerEl);
+    } else {
+      show();
     }
   });
 
@@ -318,7 +330,7 @@
   <audio
     bind:this={audioEl}
     src={media.url}
-    preload="metadata"
+    preload={seen ? 'metadata' : 'none'}
     crossorigin="anonymous"
     onplay={onPlay}
     onpause={onPause}
@@ -422,7 +434,7 @@
     font-weight: 700;
     font-size: 0.85rem;
     letter-spacing: 0.01em;
-    font-family: 'IBM Plex Sans', 'Vazirmatn', system-ui, sans-serif;
+    font-family: var(--font-body);
   }
 
   .ap-handle {

@@ -63,6 +63,10 @@ jobs:
         working-directory: frontend/
         run: node scripts/check-i18n.mjs
 
+      - name: Check the icon font
+        working-directory: frontend/
+        run: node scripts/icon-font.mjs --check
+
   test:
     name: Test (partition ${{ matrix.partition }})
     runs-on: ubuntu-latest

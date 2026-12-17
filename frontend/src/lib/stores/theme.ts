@@ -47,12 +47,13 @@ const PROPERTY_MAP: Record<string, string[]> = {
 // Admin-selectable fonts we self-host are registered under @fontsource's
 // "<Name> Variable" family, so a stored plain name ("Inter") must map to it.
 // Other choices are passed through and rely on the visitor having the font.
+// Arabic keeps the site's own font (see app.css) whatever is chosen.
 const SELF_HOSTED_FONTS: Record<string, string> = {
   Inter: "'Inter Variable', Inter, sans-serif",
 };
 
 export function resolveFontFamily(name: string): string {
-  return SELF_HOSTED_FONTS[name.trim()] ?? name;
+  return `'Arabic', ${SELF_HOSTED_FONTS[name.trim()] ?? name}`;
 }
 
 // Hybrid dark model: only the BRAND hues are derived from the light theme
