@@ -182,11 +182,9 @@ defmodule Hybridsocial.Federation.Inbox do
 
   defp handle_follow(_), do: {:error, :invalid_follow_activity}
 
-  # Builds an Accept{Follow} activity wrapping the original Follow
-  # and posts it to the remote actor's inbox over a signed HTTP
-  # request. Best-effort — failures log but don't block the local
-  # follow record (we can retry via the publisher's failed-delivery
-  # backoff).
+  # Builds an Accept{Follow} activity wrapping the original Follow and
+  # queues it for the remote actor's inbox, so it is retried if their
+  # server is down: without it they never see the follow go through.
   defp publish_follow_accept(local_identity, remote_identity, follow_activity) do
     # Mastodon wants the Accept's `object` to be either the Follow's
     # `id` URI OR the embedded Follow activity. ActivityBuilder takes
@@ -204,15 +202,7 @@ defmodule Hybridsocial.Federation.Inbox do
     inbox_url = remote_identity.inbox_url || derive_inbox_url(remote_identity)
 
     if is_binary(inbox_url) and inbox_url != "" do
-      Hybridsocial.Federation.deliver_async(fn ->
-        case Hybridsocial.Federation.Publisher.deliver(accept, inbox_url, local_identity) do
-          {:ok, _} ->
-            Logger.info("Accept{Follow} delivered to #{inbox_url}")
-
-          {:error, reason} ->
-            Logger.warning("Accept{Follow} delivery failed to #{inbox_url}: #{inspect(reason)}")
-        end
-      end)
+      Hybridsocial.Federation.Publisher.enqueue(accept, [inbox_url], local_identity)
     else
       Logger.warning("No inbox URL for #{remote_identity.ap_actor_url} — Accept not delivered")
     end
@@ -1533,38 +1523,61 @@ defmodule Hybridsocial.Federation.Inbox do
   defp maybe_put_parent(attrs, nil), do: attrs
   defp maybe_put_parent(attrs, parent_id), do: Map.put(attrs, "parent_id", parent_id)
 
+  # A few agents, whose mailboxes are the queue: each walk makes up to ten
+  # fetches. Replies to the same post share an agent, so the later ones find the
+  # parent already there.
+  # shortcut: waiting walks are lost on a restart, use a table if that matters.
   defp schedule_thread_backfill(post_id, parent_ap_id) do
-    Task.Supervisor.start_child(
-      Hybridsocial.TaskSupervisor,
-      fn -> backfill_thread(post_id, parent_ap_id) end
+    Agent.cast(
+      {:via, PartitionSupervisor, {Hybridsocial.Federation.ThreadBackfill, parent_ap_id}},
+      fn state ->
+        try do
+          backfill_thread(post_id, parent_ap_id)
+        catch
+          # A crash would take the walks waiting behind this one with it.
+          kind, reason ->
+            Logger.error("Thread backfill: " <> Exception.format(kind, reason, __STACKTRACE__))
+        end
+
+        state
+      end
     )
   end
 
   defp backfill_thread(child_post_id, parent_ap_id, depth \\ 0) do
-    # Limit depth to prevent infinite recursion
-    if depth >= 10 do
-      Logger.warning("Thread backfill: max depth reached for #{parent_ap_id}")
-      :ok
-    else
-      case ObjectResolver.resolve(parent_ap_id) do
-        {:ok, object} ->
-          case handle_backfilled_object(object, child_post_id) do
-            {:ok, parent_post, grandparent_ap_id} ->
-              # Continue walking up the chain if there's a grandparent
-              if grandparent_ap_id do
-                backfill_thread(parent_post.id, grandparent_ap_id, depth + 1)
-              else
+    parent = get_post_by_ap_id(parent_ap_id)
+
+    cond do
+      # Another reply's walk loaded it while this one waited.
+      parent ->
+        link_child_to_parent(child_post_id, parent)
+        :ok
+
+      # Limit depth to prevent infinite recursion
+      depth >= 10 ->
+        Logger.warning("Thread backfill: max depth reached for #{parent_ap_id}")
+        :ok
+
+      true ->
+        case ObjectResolver.resolve(parent_ap_id) do
+          {:ok, object} ->
+            case handle_backfilled_object(object, child_post_id) do
+              {:ok, parent_post, grandparent_ap_id} ->
+                # Continue walking up the chain if there's a grandparent
+                if grandparent_ap_id do
+                  backfill_thread(parent_post.id, grandparent_ap_id, depth + 1)
+                else
+                  :ok
+                end
+
+              _ ->
                 :ok
-              end
+            end
 
-            _ ->
-              :ok
-          end
-
-        {:error, reason} ->
-          Logger.warning("Thread backfill failed for #{parent_ap_id}: #{inspect(reason)}")
-          :ok
-      end
+          {:error, reason} ->
+            Logger.warning("Thread backfill failed for #{parent_ap_id}: #{inspect(reason)}")
+            :ok
+        end
     end
   end
 

@@ -35,6 +35,12 @@ defmodule Hybridsocial.Federation.Publisher do
       |> determine_recipients(identity)
       |> reject_blocked_inboxes()
 
+    enqueue(activity, inbox_urls, identity)
+    {:ok, length(inbox_urls)}
+  end
+
+  @doc "Queues an activity for these inboxes, whoever it is addressed to."
+  def enqueue(activity, inbox_urls, identity) do
     Enum.each(inbox_urls, fn inbox_url ->
       {:ok, _delivery} =
         %Delivery{}
@@ -50,8 +56,7 @@ defmodule Hybridsocial.Federation.Publisher do
     end)
 
     if inbox_urls != [], do: DeliveryWorker.wake()
-
-    {:ok, length(inbox_urls)}
+    :ok
   end
 
   @doc """
