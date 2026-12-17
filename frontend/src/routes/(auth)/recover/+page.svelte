@@ -4,6 +4,8 @@
   import { powFields } from '$lib/utils/pow.js';
   import { validateRecovery, completeRecovery } from '$lib/api/recovery.js';
   import Captcha from '$lib/components/auth/Captcha.svelte';
+  import { tError } from '$lib/utils/i18n.js';
+  import { t } from '$lib/stores/i18n.js';
 
   type Step = 'verify' | 'reset' | 'done';
 
@@ -103,12 +105,8 @@
       const err = e as { body?: { error?: string } };
       error =
         err?.body?.error === 'auth.invalid_recovery'
-          ? "We couldn't verify those details. Your handle, recovery code, 6-digit authenticator code, and current email must all match."
-          : err?.body?.error === 'auth.pow_required'
-            ? 'The verification challenge failed. Please try again.'
-            : err?.body?.error === 'auth.captcha_failed'
-              ? 'Captcha verification failed. Try again.'
-              : 'Verification failed. Please try again.';
+          ? $t('recover.no_match')
+          : tError(err?.body?.error ?? 'unknown');
       // Captcha tokens are single-use; a retry needs a new one.
       captcha?.reset();
     } finally {
@@ -133,16 +131,16 @@
     } catch (e: unknown) {
       const err = e as { body?: { error?: string } };
       if (err?.body?.error === 'recovery.token_expired') {
-        error = 'Your verification expired. Please start over.';
+        error = $t('recover.expired');
         step = 'verify';
         recoveryToken = null;
       } else if (err?.body?.error === 'recovery.token_invalid') {
-        error = "We couldn't verify that session. Please start over.";
+        error = $t('recover.session_invalid');
         step = 'verify';
         recoveryToken = null;
       } else {
         error =
-          'Failed to apply changes. Check your new email is valid and your password is at least 16 characters.';
+          $t('recover.failed');
       }
     } finally {
       submitting = false;
@@ -163,40 +161,36 @@
 </script>
 
 <svelte:head>
-  <title>Recover account</title>
+  <title>{$t('recover.title')}</title>
 </svelte:head>
 
 <div class="recover-page">
   <header class="recover-header">
-    <h1>Recover your account</h1>
+    <h1>{$t('recover.title')}</h1>
     <p class="recover-sub">
-      Use the recovery code you saved when you set up your account.
-      Recovery is a two-step flow: first we verify your identity,
-      then you set a new email and password. On success we revoke
-      all sessions and issue a fresh recovery code.
+      {$t('recover.intro')}
     </p>
   </header>
 
-  <ol class="recover-steps" aria-label="Recovery steps">
+  <ol class="recover-steps" aria-label={$t('recover.steps')}>
     <li class:active={step === 'verify'} class:done={step !== 'verify'}>
-      1. Verify identity
+      1. {$t('recover.verify')}
     </li>
     <li
       class:active={step === 'reset'}
       class:done={step === 'done'}
       class:pending={step === 'verify'}
     >
-      2. Reset email & password
+      2. {$t('recover.reset')}
     </li>
   </ol>
 
   {#if step === 'done' && newCode}
     <div class="success">
-      <div class="success-badge">Recovered</div>
-      <h2>Here is your new recovery code</h2>
+      <div class="success-badge">{$t('recover.done')}</div>
+      <h2>{$t('recover.new_code')}</h2>
       <p class="success-sub">
-        The code you just used has been retired. Save this one somewhere
-        safe — we'll never show it again.
+        {$t('recover.new_code_hint')}
       </p>
 
       <div class="code-block">
@@ -204,17 +198,17 @@
       </div>
 
       <div class="code-actions">
-        <button type="button" class="btn btn-outline" onclick={copyCode}>Copy</button>
-        <button type="button" class="btn btn-outline" onclick={printPage}>Print</button>
+        <button type="button" class="btn btn-outline" onclick={copyCode}>{$t('recover.copy')}</button>
+        <button type="button" class="btn btn-outline" onclick={printPage}>{$t('recover.print')}</button>
       </div>
 
       <label class="save-check">
         <input type="checkbox" bind:checked={savedChecked} />
-        <span>I have saved this code somewhere safe.</span>
+        <span>{$t('recover.saved')}</span>
       </label>
 
       <button type="button" class="btn btn-primary" disabled={!savedChecked} onclick={finish}>
-        Continue to sign in
+        {$t('recover.continue')}
       </button>
     </div>
   {:else if step === 'reset'}
@@ -226,13 +220,11 @@
       class="recover-form"
     >
       <p class="step-sub">
-        Identity verified. Choose your new email and password. We'll
-        also revoke any active sessions and issue a fresh recovery
-        code on the next screen.
+        {$t('recover.verified')}
       </p>
 
       <div class="field">
-        <label for="r-new-email">New email</label>
+        <label for="r-new-email">{$t('recover.new_email')}</label>
         <input
           id="r-new-email"
           type="email"
@@ -244,7 +236,7 @@
       </div>
 
       <div class="field">
-        <label for="r-pw">New password</label>
+        <label for="r-pw">{$t('auth.new_password')}</label>
         <input
           id="r-pw"
           type="password"
@@ -253,11 +245,11 @@
           minlength="16"
           required
         />
-        <span class="hint">Minimum 16 characters.</span>
+        <span class="hint">{$t('signup.password_min')}</span>
       </div>
 
       <div class="field">
-        <label for="r-pw2">Confirm new password</label>
+        <label for="r-pw2">{$t('reset.confirm')}</label>
         <input
           id="r-pw2"
           type="password"
@@ -272,7 +264,7 @@
       {/if}
 
       <button type="submit" class="btn btn-primary" disabled={!canReset}>
-        {submitting ? 'Applying\u2026' : 'Reset email & password'}
+        {submitting ? $t('recover.applying') : $t('recover.reset')}
       </button>
     </form>
   {:else}
@@ -284,19 +276,19 @@
       class="recover-form"
     >
       <div class="field">
-        <label for="r-handle">Account handle</label>
+        <label for="r-handle">{$t('auth.handle')}</label>
         <input
           id="r-handle"
           type="text"
           bind:value={handle}
-          placeholder="e.g. ahmad"
+          placeholder="yourname"
           autocomplete="username"
           required
         />
       </div>
 
       <div class="field">
-        <label for="r-email">Current email on file</label>
+        <label for="r-email">{$t('recover.email')}</label>
         <input
           id="r-email"
           type="email"
@@ -306,12 +298,12 @@
           required
         />
         <span class="hint">
-          The email address currently registered on the account.
+          {$t('recover.email_hint')}
         </span>
       </div>
 
       <div class="field">
-        <label for="r-code">Recovery code</label>
+        <label for="r-code">{$t('recover.code')}</label>
         <input
           id="r-code"
           type="text"
@@ -321,11 +313,11 @@
           spellcheck="false"
           required
         />
-        <span class="hint">Case, spaces and extra dashes don't matter.</span>
+        <span class="hint">{$t('recover.code_hint')}</span>
       </div>
 
       <div class="field">
-        <label for="r-otp">Authenticator code</label>
+        <label for="r-otp">{$t('auth.2fa_code')}</label>
         <input
           id="r-otp"
           type="text"
@@ -338,7 +330,7 @@
           required
         />
         <span class="hint">
-          The 6-digit code from the authenticator app you set up with 2FA.
+          {$t('recover.otp_hint')}
         </span>
       </div>
 
@@ -359,15 +351,12 @@
       {/if}
 
       <button type="submit" class="btn btn-primary" disabled={!canVerify}>
-        {submitting ? 'Verifying\u2026' : 'Verify identity'}
+        {submitting ? $t('recover.verifying') : $t('recover.verify')}
       </button>
 
       <p class="footer-note">
-        No recovery code, or no authenticator app? Unfortunately this
-        path can't help — recovery codes are cryptographically hashed
-        and 2FA is required. Try <a href="/login">signing in</a>
-        normally or <a href="/login?reset=1">reset your password via
-        email</a>.
+        {$t('recover.help')}
+        <a href="/login">{$t('login.back')}</a> · <a href="/reset-password">{$t('reset.title')}</a>
       </p>
     </form>
   {/if}

@@ -5,12 +5,14 @@
   import { api } from '$lib/api/client.js';
   import { ApiError } from '$lib/api/client.js';
   import { instanceName } from '$lib/stores/instance.js';
+  import { t } from '$lib/stores/i18n.js';
 
   const token = $derived(page.url.searchParams.get('token') || '');
 
   // 'confirming' = calling the backend, 'done' = confirmed, 'error' = bad/expired token
   let status = $state<'confirming' | 'done' | 'error'>('confirming');
-  let error = $state('');
+  // A key, not the text: this runs before the visitor's language has loaded.
+  let errorKey = $state('');
 
   // Resend flow (shown on the error branch)
   let email = $state('');
@@ -22,12 +24,12 @@
   async function confirm() {
     if (!token) {
       status = 'error';
-      error = 'This confirmation link is missing its token. Please use the link from your email exactly as sent.';
+      errorKey = 'confirm.no_token';
       return;
     }
 
     status = 'confirming';
-    error = '';
+    errorKey = '';
 
     try {
       await api.post('/api/v1/auth/confirm', { token });
@@ -35,11 +37,9 @@
     } catch (err) {
       status = 'error';
       if (err instanceof ApiError && err.body.error === 'auth.invalid_confirmation_token') {
-        error = 'This confirmation link is invalid or has already been used. If your account is not yet active, request a new link below.';
-      } else if (err instanceof ApiError) {
-        error = err.body.error_description || err.body.error || 'We could not confirm your account.';
+        errorKey = 'confirm.invalid';
       } else {
-        error = 'An unexpected error occurred. Please try again.';
+        errorKey = 'error.unknown';
       }
     }
   }
@@ -60,7 +60,7 @@
 </script>
 
 <svelte:head>
-  <title>Confirm your account - {$instanceName}</title>
+  <title>{$t('login.confirm_title')} - {$instanceName}</title>
 </svelte:head>
 
 <div class="auth-card">
@@ -68,10 +68,10 @@
     <div class="auth-logo">
       <BrandMark size={40} />
     </div>
-    <h1 class="auth-title" style="text-align: center;">Confirming your account</h1>
+    <h1 class="auth-title" style="text-align: center;">{$t('confirm.working')}</h1>
     <p class="auth-subtitle" style="text-align: center;">
       <span class="auth-spinner auth-spinner-dark" aria-hidden="true"></span>
-      Just a moment while we verify your email.
+      {$t('confirm.working_hint')}
     </p>
   {:else if status === 'done'}
     <div class="auth-success-icon" aria-hidden="true">
@@ -80,33 +80,33 @@
         <polyline points="22 4 12 14.01 9 11.01" />
       </svg>
     </div>
-    <h1 class="auth-title" style="text-align: center;">Email confirmed</h1>
+    <h1 class="auth-title" style="text-align: center;">{$t('confirm.done')}</h1>
     <p class="auth-subtitle" style="text-align: center;">
-      Your account is now active. You can log in and get started.
+      {$t('confirm.done_hint')}
     </p>
     <a href="/login" class="auth-submit" style="text-decoration: none; text-align: center;">
-      Continue to login
+      {$t('recover.continue')}
     </a>
   {:else}
     <div class="auth-logo">
       <BrandMark size={40} />
     </div>
-    <h1 class="auth-title">Confirmation failed</h1>
-    <p class="auth-subtitle">We couldn't confirm your account with this link.</p>
+    <h1 class="auth-title">{$t('confirm.failed')}</h1>
+    <p class="auth-subtitle">{$t('confirm.failed_hint')}</p>
 
     <div class="auth-error" role="alert">
       <span class="auth-error-icon" aria-hidden="true">!</span>
-      {error}
+      {$t(errorKey)}
     </div>
 
     {#if resendSent}
       <div class="auth-success" role="status">
-        If your account still needs confirming, we've sent a fresh link. Check your inbox.
+        {$t('confirm.resent')}
       </div>
     {:else}
       <form onsubmit={handleResend} novalidate>
         <div class="auth-field">
-          <label for="resend-email" class="auth-label">EMAIL</label>
+          <label for="resend-email" class="auth-label">{$t('auth.email')}</label>
           <input
             id="resend-email"
             type="email"
@@ -121,16 +121,16 @@
         <button type="submit" class="auth-submit" disabled={resendLoading || !email}>
           {#if resendLoading}
             <span class="auth-spinner" aria-hidden="true"></span>
-            Sending...
+            {$t('signup.sending')}
           {:else}
-            Send a new confirmation link
+            {$t('confirm.resend')}
           {/if}
         </button>
       </form>
     {/if}
 
     <p class="auth-footer">
-      <a href="/login" class="auth-footer-link">Back to login</a>
+      <a href="/login" class="auth-footer-link">{$t('login.back')}</a>
     </p>
   {/if}
 </div>
