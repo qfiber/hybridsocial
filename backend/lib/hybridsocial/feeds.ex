@@ -279,13 +279,13 @@ defmodule Hybridsocial.Feeds do
       |> where([p], is_nil(p.deleted_at))
       |> exclude_unpublished()
       |> where([p], p.id in subquery(tagged_post_ids))
-      |> apply_cursor_filters(opts)
+      |> apply_inserted_cursor(opts)
       |> Visibility.apply_suspension_filter()
       |> Visibility.apply_silence_filter()
       |> Visibility.apply_blocked_hashtag_filter()
       |> Visibility.apply_shadow_ban_filter(viewer_id)
       |> maybe_exclude_locked(viewer_id, opts)
-      |> order_by([p], desc: p.inserted_at)
+      |> order_by([p], desc: p.inserted_at, desc: p.id)
       |> limit(^limit)
       |> preload([:identity, :quote])
 
@@ -339,13 +339,13 @@ defmodule Hybridsocial.Feeds do
           |> where([p], p.identity_id in subquery(member_ids))
           |> where([p], is_nil(p.deleted_at))
           |> exclude_unpublished()
-          |> apply_cursor_filters(opts)
+          |> apply_inserted_cursor(opts)
           # Anyone can be put on a list, so being on it grants nothing.
           |> Visibility.apply_post_visibility(viewer_id)
           |> Visibility.apply_suspension_filter()
           |> Visibility.apply_block_filter(viewer_id)
           |> Visibility.apply_mute_filter(viewer_id)
-          |> order_by([p], desc: p.inserted_at)
+          |> order_by([p], desc: p.inserted_at, desc: p.id)
           |> limit(^limit)
           |> preload([:identity, :quote])
 
@@ -520,11 +520,7 @@ defmodule Hybridsocial.Feeds do
             |> where([p], is_nil(p.deleted_at))
             |> exclude_unpublished()
             |> Visibility.apply_suspension_filter()
-            |> apply_cursor_filters(opts)
-            # Pinned posts surface at the top of the group timeline.
-            # `desc: is_pinned` (boolean) puts true ahead of false; the
-            # newest-first secondary sort kicks in within each group.
-            |> order_by([p], desc: p.is_pinned, desc: p.inserted_at)
+            |> pinned_first(opts)
             |> limit(^limit)
             |> preload([:identity, :quote])
 
@@ -544,9 +540,79 @@ defmodule Hybridsocial.Feeds do
     |> max(1)
   end
 
-  # Cursor filters used by public_timeline / hashtag_timeline /
-  # account_timeline / list_timeline. The visible ORDER BY for those
-  # feeds is `coalesce(last_activity_at, published_at, inserted_at)
+  @doc """
+  Pinned posts first, then newest first, continuing after `:max_id`. For a group's
+  and a page's posts.
+  """
+  def pinned_first(query, opts) do
+    {max_id, opts} = Keyword.pop(opts, :max_id)
+
+    query =
+      case lookup_inserted_cursor(max_id) do
+        nil ->
+          query
+
+        %{is_pinned: pinned, inserted_at: at, id: id} ->
+          where(
+            query,
+            [p],
+            fragment(
+              "(?, ?, ?) < (?, ?, ?)",
+              p.is_pinned,
+              p.inserted_at,
+              p.id,
+              ^pinned,
+              ^at,
+              type(^id, Ecto.UUID)
+            )
+          )
+      end
+
+    query
+    |> apply_inserted_cursor(opts)
+    |> order_by([p], desc: p.is_pinned, desc: p.inserted_at, desc: p.id)
+  end
+
+  # For the feeds in `inserted_at DESC, id DESC` order. The cursor has to compare
+  # what the order uses: by `last_activity_at`, a post with a recent reply was
+  # skipped, or started the feed over when it was the last of a page.
+  defp apply_inserted_cursor(query, opts) do
+    query
+    |> inserted_cursor(opts[:max_id], :older)
+    |> inserted_cursor(opts[:min_id], :newer)
+    |> inserted_cursor(opts[:since_id], :newer)
+  end
+
+  defp inserted_cursor(query, post_id, direction) do
+    case {lookup_inserted_cursor(post_id), direction} do
+      {nil, _} ->
+        query
+
+      {%{inserted_at: at, id: id}, :older} ->
+        where(
+          query,
+          [p],
+          fragment("(?, ?) < (?, ?)", p.inserted_at, p.id, ^at, type(^id, Ecto.UUID))
+        )
+
+      {%{inserted_at: at, id: id}, :newer} ->
+        where(
+          query,
+          [p],
+          fragment("(?, ?) > (?, ?)", p.inserted_at, p.id, ^at, type(^id, Ecto.UUID))
+        )
+    end
+  end
+
+  # An unknown id, such as a deleted post's, gives the latest page.
+  defp lookup_inserted_cursor(nil), do: nil
+
+  defp lookup_inserted_cursor(id) do
+    Repo.one(from p in Post, where: p.id == ^id, select: map(p, [:id, :inserted_at, :is_pinned]))
+  end
+
+  # Cursor filters for public_timeline. Its visible ORDER BY is
+  # `coalesce(last_activity_at, published_at, inserted_at)
   # DESC, id DESC`, so the cursor must compare against the same
   # expression — UUIDs aren't time-ordered, so the previous
   # `p.id < max_id` skipped or repeated rows arbitrarily and posts

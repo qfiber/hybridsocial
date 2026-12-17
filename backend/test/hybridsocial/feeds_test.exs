@@ -467,6 +467,55 @@ defmodule Hybridsocial.FeedsTest do
   # Visibility
   # ---------------------------------------------------------------------------
 
+  describe "paging by date" do
+    # Every page after the first starts at the last post of the one before.
+    defp scroll(feed, opts \\ [limit: 4]) do
+      case Enum.map(feed.(opts), & &1.id) do
+        [] -> []
+        ids -> ids ++ scroll(feed, limit: 4, max_id: List.last(ids))
+      end
+    end
+
+    test "shows every post once, also those with a recent reply or a pin" do
+      [alice, page] = for n <- ~w(alice page), do: create_user("paging_#{n}")
+      {:ok, group} = Hybridsocial.Groups.create_group(alice.id, %{"name" => "Paging"})
+      list = Repo.insert!(%Hybridsocial.Social.List{identity_id: alice.id, name: "Paging"})
+
+      Repo.insert!(%Hybridsocial.Social.ListMember{
+        list_id: list.id,
+        target_identity_id: alice.id
+      })
+
+      now = DateTime.utc_now()
+
+      posts =
+        for i <- 1..10 do
+          alice
+          |> create_post(%{content: "#paging #{i}"})
+          |> Ecto.Changeset.change(
+            group_id: group.id,
+            page_id: page.id,
+            inserted_at: DateTime.add(now, -i, :hour),
+            last_activity_at: if(rem(i, 4) == 0, do: now, else: DateTime.add(now, -i, :hour))
+          )
+          |> Repo.update!()
+        end
+
+      newest_first = Enum.map(posts, & &1.id)
+      assert scroll(&Feeds.hashtag_timeline("paging", &1)) == newest_first
+      assert scroll(&(list.id |> Feeds.list_timeline(alice.id, &1) |> elem(1))) == newest_first
+
+      {pinned, others} = posts |> List.pop_at(8)
+      pinned |> Ecto.Changeset.change(is_pinned: true) |> Repo.update!()
+      pinned_first = [pinned.id | Enum.map(others, & &1.id)]
+
+      assert scroll(&(group.id |> Feeds.group_timeline(alice.id, &1) |> elem(1))) == pinned_first
+
+      of_page = from(p in Post, where: p.page_id == ^page.id, limit: 4)
+      assert scroll(&(of_page |> Feeds.pinned_first(&1) |> Repo.all())) == pinned_first
+    end
+  end
+
   describe "Visibility.visible_to?/2" do
     test "public posts are always visible" do
       alice = create_user("alice_vis", "alice_vis@example.com")

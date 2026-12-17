@@ -1,7 +1,7 @@
 defmodule Hybridsocial.Social.PostsTest do
   use Hybridsocial.DataCase, async: true
 
-  alias Hybridsocial.Social.Posts
+  alias Hybridsocial.Social.{Block, Mute, Posts}
   alias Hybridsocial.Pages
 
   describe "create_post/2" do
@@ -529,6 +529,31 @@ defmodule Hybridsocial.Social.PostsTest do
       [first | _] = Posts.posts_by_identity(identity.id, limit: 5)
       newest_created = List.last(created)
       assert first.id == newest_created.id
+    end
+
+    test "is empty for someone who blocked or muted the author, or is blocked by them" do
+      [author, viewer] = for n <- ~w(author viewer), do: create_user("tab_#{n}")
+      {:ok, post} = Posts.create_post(author.id, %{"content" => "Hi", "visibility" => "public"})
+
+      shown = fn ->
+        author.id |> Posts.posts_by_identity(viewer_id: viewer.id) |> Enum.map(& &1.id)
+      end
+
+      assert shown.() == [post.id]
+
+      for row <- [
+            %Block{blocker_id: viewer.id, blocked_id: author.id},
+            %Block{blocker_id: author.id, blocked_id: viewer.id},
+            %Mute{muter_id: viewer.id, muted_id: author.id}
+          ] do
+        row = Repo.insert!(row)
+        assert shown.() == []
+        Repo.delete!(row)
+      end
+
+      past = DateTime.add(DateTime.utc_now(), -60)
+      Repo.insert!(%Mute{muter_id: viewer.id, muted_id: author.id, expires_at: past})
+      assert shown.() == [post.id]
     end
   end
 

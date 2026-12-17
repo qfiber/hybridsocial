@@ -1867,6 +1867,8 @@ defmodule Hybridsocial.Social.Posts do
         base
         |> where([p], p.visibility == "direct")
         |> where([p], p.identity_id == ^identity_id or p.id in subquery(mentioned_post_ids))
+        |> Hybridsocial.Feeds.Visibility.apply_block_filter(viewer_id)
+        |> Hybridsocial.Feeds.Visibility.apply_mute_filter(viewer_id)
         |> then(
           &if(show_suspended,
             do: &1,
@@ -1874,11 +1876,7 @@ defmodule Hybridsocial.Social.Posts do
           )
         )
       else
-        # One author, so asked once and not for each post.
-        hidden =
-          not show_suspended and
-            MapSet.size(Hybridsocial.Feeds.Visibility.suspended_among([identity_id])) > 0
-
+        hidden = author_hidden?(identity_id, viewer_id, show_suspended)
         where(base, [p], p.identity_id == ^identity_id and not (^hidden))
       end
 
@@ -1907,18 +1905,13 @@ defmodule Hybridsocial.Social.Posts do
     query = if only_replies, do: where(query, [p], not is_nil(p.parent_id)), else: query
     query = if only_media, do: where(query, [p], p.post_type == "media"), else: query
 
-    # Apply viewer-scoped block/mute/visibility filtering so a user's
+    # Apply viewer-scoped visibility filtering so a user's
     # profile feed respects the same audience contract as a per-post
     # detail fetch. The Direct tab hits a recipient-scoped path
     # already (only_direct=true above) so we skip the visibility
     # gate there — otherwise the gate would re-restrict it to "posts
     # whose audience includes the viewer", which is the same set
     # /Direct already returns.
-    query =
-      query
-      |> Hybridsocial.Feeds.Visibility.apply_block_filter(viewer_id)
-      |> Hybridsocial.Feeds.Visibility.apply_mute_filter(viewer_id)
-
     query =
       if only_direct do
         query
@@ -1927,6 +1920,20 @@ defmodule Hybridsocial.Social.Posts do
       end
 
     Repo.all(query) |> Repo.preload([:identity, :quote])
+  end
+
+  # One author, so asked once and not for each post. As filters on the query they
+  # made PostgreSQL expect one post, and so read and sort all of them.
+  defp author_hidden?(author_id, viewer_id, show_suspended) do
+    suspended =
+      not show_suspended and
+        MapSet.size(Hybridsocial.Feeds.Visibility.suspended_among([author_id])) > 0
+
+    suspended or
+      (viewer_id != nil and
+         (Hybridsocial.Social.blocked?(viewer_id, author_id) or
+            Hybridsocial.Social.blocked?(author_id, viewer_id) or
+            Hybridsocial.Social.muted?(viewer_id, author_id)))
   end
 
   @doc """
