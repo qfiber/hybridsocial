@@ -2,7 +2,7 @@ defmodule Hybridsocial.TrendingTest do
   use Hybridsocial.DataCase, async: true
 
   alias Hybridsocial.Trending
-  alias Hybridsocial.Social.Posts
+  alias Hybridsocial.Social.{Boost, Posts, Reaction}
   alias Hybridsocial.Search.TrendingData
   alias Hybridsocial.Repo
 
@@ -46,6 +46,42 @@ defmodule Hybridsocial.TrendingTest do
         |> Repo.aggregate(:count)
 
       assert count >= 0
+    end
+
+    test "reactions, boosts and replies don't multiply one another" do
+      [author, a, b, c] = for n <- ~w(author a b c), do: create_user("count_#{n}")
+      {:ok, post} = Posts.create_post(author.id, %{"content" => "Busy"})
+      {:ok, quiet} = Posts.create_post(author.id, %{"content" => "Quiet"})
+
+      for who <- [a, b, c], do: {:ok, _} = Posts.react(post.id, who.id, "like")
+      for who <- [a, b], do: {:ok, _} = Posts.boost(post.id, who.id)
+
+      for who <- [a, a, b],
+          do: {:ok, _} = Posts.create_post(who.id, %{"content" => "Re", "parent_id" => post.id})
+
+      # Two people aren't enough.
+      for who <- [a, b], do: {:ok, _} = Posts.react(quiet.id, who.id, "like")
+
+      # Too old, undone and deleted ones don't count.
+      old = DateTime.add(DateTime.utc_now(), -25, :hour)
+
+      Repo.insert!(%Reaction{
+        post_id: post.id,
+        identity_id: author.id,
+        type: "like",
+        inserted_at: old
+      })
+
+      Repo.insert!(%Boost{post_id: post.id, identity_id: c.id, deleted_at: DateTime.utc_now()})
+      {:ok, gone} = Posts.create_post(c.id, %{"content" => "Re", "parent_id" => post.id})
+      gone |> Ecto.Changeset.change(deleted_at: DateTime.utc_now()) |> Repo.update!()
+
+      Trending.compute_trending_posts()
+
+      assert [%{target_id: id, metadata: counts}] = Repo.all(TrendingData)
+      assert id == post.id
+      # 3 reactions, 2 boosts and 3 replies, by 3, 2 and 2 people.
+      assert %{"engagement" => 8, "unique_accounts" => 7} = counts
     end
   end
 

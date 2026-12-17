@@ -17,7 +17,7 @@ defmodule Hybridsocial.Trending do
   alias Hybridsocial.Moderation.BlockedHashtag
   alias Hybridsocial.Repo
   alias Hybridsocial.Search.TrendingData
-  alias Hybridsocial.Social.{Post, Hashtag}
+  alias Hybridsocial.Social.{Boost, Hashtag, Post, Reaction}
 
   @default_limit 20
   @max_limit 40
@@ -234,7 +234,7 @@ defmodule Hybridsocial.Trending do
     cutoff = DateTime.add(now, -24, :hour)
 
     results =
-      Post
+      from(p in Post, as: :post)
       |> where([p], is_nil(p.deleted_at))
       # Admin-hidden posts drop out of Explore/global timelines, so
       # they should drop out of trending too — otherwise a
@@ -247,23 +247,26 @@ defmodule Hybridsocial.Trending do
       |> where([p], p.published_at >= ^cutoff and p.published_at <= ^now)
       |> where([p], p.identity_id not in subquery(Visibility.publicly_hidden_author_ids()))
       |> Visibility.apply_blocked_hashtag_filter()
-      |> join(:left, [p], r in "reactions", on: r.post_id == p.id and r.inserted_at >= ^cutoff)
-      |> join(:left, [p, _r], b in "boosts",
-        on: b.post_id == p.id and b.inserted_at >= ^cutoff and is_nil(b.deleted_at)
+      # Each counted on its own. Joined together, they multiply one another.
+      |> join(:inner_lateral, [p], r in subquery(recent(Reaction, :post_id, cutoff)), on: true)
+      |> join(
+        :inner_lateral,
+        [p],
+        b in subquery(Boost |> recent(:post_id, cutoff) |> where([b], is_nil(b.deleted_at))),
+        on: true
       )
-      |> join(:left, [p, _r, _b], rep in "posts",
-        on: rep.parent_id == p.id and rep.inserted_at >= ^cutoff and is_nil(rep.deleted_at)
+      |> join(
+        :inner_lateral,
+        [p],
+        a in subquery(Post |> recent(:parent_id, cutoff) |> where([a], is_nil(a.deleted_at))),
+        on: true
       )
-      |> group_by([p, _r, _b, _rep], p.id)
-      |> select([p, r, b, rep], %{
+      |> where([p, r, b, a], r.people + b.people + a.people >= @min_unique_accounts_posts)
+      |> select([p, r, b, a], %{
         post_id: p.id,
         published_at: p.published_at,
-        reaction_count: count(r.id, :distinct),
-        boost_count: count(b.id, :distinct),
-        reply_count: count(rep.id, :distinct),
-        unique_reactors: fragment("COUNT(DISTINCT ?)", r.identity_id),
-        unique_boosters: fragment("COUNT(DISTINCT ?)", b.identity_id),
-        unique_repliers: fragment("COUNT(DISTINCT ?)", rep.identity_id)
+        total_engagement: r.total + b.total + a.total,
+        approx_unique: r.people + b.people + a.people
       })
       |> Repo.all()
 
@@ -276,45 +279,37 @@ defmodule Hybridsocial.Trending do
     trending_entries =
       results
       |> Enum.map(fn row ->
-        approx_unique = row.unique_reactors + row.unique_boosters + row.unique_repliers
-
-        total_engagement = row.reaction_count + row.boost_count + row.reply_count
         hours_old = DateTime.diff(now, row.published_at, :second) / 3600.0
         decay = :math.pow(0.5, hours_old / @half_life_hours)
-        score = total_engagement * decay * :math.log(max(approx_unique, 1) + 1)
 
-        %{
-          row: row,
-          score: score,
-          approx_unique: approx_unique,
-          total_engagement: total_engagement
-        }
+        Map.put(row, :score, row.total_engagement * decay * :math.log(row.approx_unique + 1))
       end)
-      |> Enum.filter(fn %{approx_unique: u} -> u >= @min_unique_accounts_posts end)
       |> Enum.sort_by(& &1.score, :desc)
       |> Enum.take(100)
 
-    Enum.each(trending_entries, fn %{
-                                     row: row,
-                                     score: score,
-                                     total_engagement: eng,
-                                     approx_unique: uniq
-                                   } ->
+    Enum.each(trending_entries, fn entry ->
       %TrendingData{}
       |> TrendingData.changeset(%{
         type: "post",
-        target_id: row.post_id,
-        score: score,
+        target_id: entry.post_id,
+        score: entry.score,
         computed_at: now,
         metadata: %{
-          engagement: eng,
-          unique_accounts: uniq
+          engagement: entry.total_engagement,
+          unique_accounts: entry.approx_unique
         }
       })
       |> Repo.insert!()
     end)
 
     :ok
+  end
+
+  # How many of these the post (the outer query's `:post`) got, and from how many accounts.
+  defp recent(schema, post_key, cutoff) do
+    from x in schema,
+      where: field(x, ^post_key) == parent_as(:post).id and x.inserted_at >= ^cutoff,
+      select: %{total: count(), people: count(x.identity_id, :distinct)}
   end
 
   defp pg_compute_trending_hashtags do
