@@ -6,7 +6,8 @@ defmodule Hybridsocial.Feeds.Algorithm do
   """
   import Ecto.Query
 
-  alias Hybridsocial.Repo
+  alias Hybridsocial.Accounts.Identity
+  alias Hybridsocial.{Cache, Repo}
   alias Hybridsocial.Feeds.{Signals, Visibility}
   alias Hybridsocial.Social.{Post, Follow, Reaction, Boost}
 
@@ -14,6 +15,10 @@ defmodule Hybridsocial.Feeds.Algorithm do
   @max_limit 40
   # Candidate window: last 48 hours
   @candidate_window_hours 48
+  # From followed accounts, from popular posts, and in the final order.
+  @max_candidates 500
+  # How long someone can keep scrolling in one order.
+  @ranking_ttl 3600
 
   @doc """
   Upserts an interaction signal between two identities.
@@ -56,138 +61,162 @@ defmodule Hybridsocial.Feeds.Algorithm do
   end
 
   @doc """
-  Returns an algorithmically ranked feed for the given identity.
-  For MVP, uses simplified scoring: affinity + engagement + freshness.
+  One page of For You, ranked by affinity, engagement and freshness.
+
+  The clients page by the last post's id, and the ranking shifts between requests.
+  So the first page stores the order, and later pages continue in it.
 
   ## Options
     * `:limit`  - max number of posts (default 20, max 40)
-    * `:max_id` - cursor for pagination (older)
-    * `:min_id` - cursor for pagination (newer)
+    * `:max_id` - the last post of the previous page
+
+  A ranked feed has no "newer than" side, so `:min_id` and `:since_id` get nothing.
   """
   def algorithmic_timeline(identity_id, opts \\ []) do
-    limit = parse_limit(opts)
-    cutoff = DateTime.add(DateTime.utc_now(), -@candidate_window_hours * 3600, :second)
-    # Resolve the cursor once — same pattern as chronological. The
-    # candidate fetch is scored in Elixir, so the DB-level cursor is
-    # just a coarse filter; comparing UUIDs against `inserted_at`
-    # ordering returns an arbitrary slice and freezes the feed at 20.
-    cursor = resolve_cursor(opts)
+    if Keyword.get(opts, :min_id) || Keyword.get(opts, :since_id) do
+      []
+    else
+      identity_id
+      |> ranked_ids(Keyword.get(opts, :max_id))
+      |> load_page(identity_id, parse_limit(opts))
+    end
+  end
 
-    # Get followed account IDs
-    followed_ids =
-      Follow
-      |> where([f], f.follower_id == ^identity_id and f.status == :accepted)
-      |> select([f], f.followee_id)
-      |> Repo.all()
+  # The ids that come after the cursor, best first.
+  defp ranked_ids(identity_id, nil), do: rank_and_store(identity_id)
 
-    # Get interaction signals for scoring
+  defp ranked_ids(identity_id, max_id) do
+    after_cursor = fn ids -> ids |> Enum.drop_while(&(&1 != max_id)) |> Enum.drop(1) end
+    stored = Cache.get(ranking_key(identity_id)) || []
+
+    if max_id in stored,
+      do: after_cursor.(stored),
+      else: identity_id |> rank_and_store() |> after_cursor.()
+  end
+
+  defp rank_and_store(identity_id) do
     signals =
       Signals
       |> where([s], s.identity_id == ^identity_id)
       |> Repo.all()
       |> Map.new(fn s -> {s.target_identity_id, s} end)
 
-    # Get candidate posts: from followed accounts + popular public posts.
-    # `apply_post_visibility` enforces the per-post audience gate so a
-    # followed user's direct/list posts don't leak through the
-    # algorithmic timeline.
-    followed_posts =
-      Post
-      |> where([p], p.identity_id in ^followed_ids)
-      |> where([p], is_nil(p.deleted_at))
-      |> where([p], not is_nil(p.published_at))
-      |> where([p], is_nil(p.parent_id))
-      |> where([p], p.inserted_at >= ^cutoff)
-      |> apply_post_cursor(cursor)
-      |> Visibility.apply_post_visibility(identity_id)
-      |> Visibility.apply_block_filter(identity_id)
-      |> Visibility.apply_mute_filter(identity_id)
-      |> Visibility.apply_shadow_ban_filter(identity_id)
-      |> Visibility.apply_suspension_filter()
-      |> preload([:identity, :quote])
-      |> Repo.all()
-
-    popular_posts =
-      Post
-      |> where([p], p.visibility == "public")
-      |> where([p], is_nil(p.deleted_at))
-      |> where([p], not is_nil(p.published_at))
-      |> where([p], p.inserted_at >= ^cutoff)
-      |> where([p], p.identity_id not in ^followed_ids)
-      |> where([p], p.reaction_count >= 1 or p.boost_count >= 1)
-      |> apply_post_cursor(cursor)
-      |> Visibility.apply_shadow_ban_filter(identity_id)
-      |> Visibility.apply_suspension_filter()
-      |> Visibility.apply_silence_filter()
-      |> Visibility.apply_blocked_hashtag_filter()
-      |> preload([:identity, :quote])
-      |> Repo.all()
-
-    # Combine, deduplicate, score, and sort
-    all_posts =
-      (followed_posts ++ popular_posts)
-      |> Enum.uniq_by(& &1.id)
-
     now = DateTime.utc_now()
 
-    scored_posts =
-      all_posts
-      |> Enum.map(fn post ->
-        score = compute_score(post, signals, now)
-        {score, post}
-      end)
-      |> Enum.sort_by(fn {score, _} -> score end, :desc)
-      |> Enum.take(limit)
-      |> Enum.map(fn {_score, post} -> post end)
+    ids =
+      (followed_candidates(identity_id) ++ popular_candidates(identity_id))
+      |> Enum.uniq_by(& &1.id)
+      |> Enum.sort_by(&compute_score(&1, signals, now), :desc)
+      |> Enum.take(@max_candidates)
+      |> Enum.map(& &1.id)
 
-    scored_posts
+    Cache.set(ranking_key(identity_id), ids, @ranking_ttl)
+    ids
   end
 
+  defp ranking_key(identity_id), do: "feed:foryou:order:#{identity_id}"
+
+  # `apply_post_visibility` enforces the per-post audience gate, so a followed
+  # user's direct or list posts don't leak through.
+  defp followed_candidates(identity_id) do
+    Post
+    |> where([p], p.identity_id in subquery(followed_ids(identity_id)))
+    |> where([p], is_nil(p.deleted_at) and not is_nil(p.published_at) and is_nil(p.parent_id))
+    |> where([p], p.inserted_at >= ^cutoff())
+    |> Visibility.apply_post_visibility(identity_id)
+    |> Visibility.apply_block_filter(identity_id)
+    |> Visibility.apply_mute_filter(identity_id)
+    |> Visibility.apply_shadow_ban_filter(identity_id)
+    |> Visibility.apply_suspension_filter()
+    |> order_by([p], desc: p.inserted_at, desc: p.id)
+    |> select_candidates()
+  end
+
+  defp popular_candidates(identity_id) do
+    Post
+    # `published_at` has an index, and leaves out old posts that only just reached us.
+    |> where([p], p.published_at >= ^cutoff())
+    |> where([p], p.identity_id not in subquery(followed_ids(identity_id)))
+    |> where([p], p.reaction_count >= 1 or p.boost_count >= 1)
+    |> Visibility.apply_public_feed_filter(identity_id)
+    |> order_by([p], desc: p.reaction_count + p.boost_count, desc: p.id)
+    |> select_candidates()
+  end
+
+  defp select_candidates(query) do
+    query
+    |> limit(@max_candidates)
+    |> select([p], struct(p, [:id, :identity_id, :reaction_count, :boost_count, :inserted_at]))
+    |> Repo.all()
+  end
+
+  # Filtered again here, so that a block, mute, deletion or hidden post applies at
+  # once in the middle of a scroll. Home also keeps hidden posts by followed accounts.
+  defp load_page([], _identity_id, _limit), do: []
+
+  defp load_page(ids, identity_id, limit) do
+    Post
+    |> where([p], p.id in ^ids and is_nil(p.deleted_at))
+    |> where([p], is_nil(p.hidden_at) or p.identity_id in subquery(followed_ids(identity_id)))
+    |> Visibility.apply_post_visibility(identity_id)
+    |> Visibility.apply_block_filter(identity_id)
+    |> Visibility.apply_mute_filter(identity_id)
+    |> Visibility.apply_shadow_ban_filter(identity_id)
+    |> Visibility.apply_suspension_filter()
+    |> order_by([p], fragment("array_position(?, ?)", type(^ids, {:array, Ecto.UUID}), p.id))
+    |> limit(^limit)
+    |> preload([:identity, :quote])
+    |> Repo.all()
+  end
+
+  defp followed_ids(identity_id) do
+    from f in Follow,
+      where: f.follower_id == ^identity_id and f.status == :accepted,
+      select: f.followee_id
+  end
+
+  defp cutoff, do: DateTime.add(DateTime.utc_now(), -@candidate_window_hours, :hour)
+
   @doc """
-  Precomputes interaction signals from recent activity.
-  Scans recent reactions and boosts to build/update the signals table.
+  Counts each local account's reactions and boosts of the last week per author,
+  in the database. Remote accounts have no feed here to rank.
   """
   def precompute_signals do
-    cutoff = DateTime.add(DateTime.utc_now(), -7 * 24 * 3600, :second)
+    now = DateTime.utc_now()
+    since = DateTime.add(now, -7, :day)
 
-    # Get recent reactions
-    reactions =
-      Reaction
-      |> where([r], r.inserted_at >= ^cutoff)
-      |> join(:inner, [r], p in Post, on: r.post_id == p.id)
-      |> select([r, p], %{identity_id: r.identity_id, target_identity_id: p.identity_id})
-      |> Repo.all()
-
-    # Get recent boosts
     boosts =
-      Boost
-      |> where([b], b.inserted_at >= ^cutoff and is_nil(b.deleted_at))
-      |> join(:inner, [b], p in Post, on: b.post_id == p.id)
-      |> select([b, p], %{identity_id: b.identity_id, target_identity_id: p.identity_id})
-      |> Repo.all()
+      from b in Boost,
+        where: b.inserted_at >= ^since and is_nil(b.deleted_at),
+        select: %{identity_id: b.identity_id, post_id: b.post_id}
 
-    interactions = reactions ++ boosts
+    interactions =
+      from r in Reaction,
+        where: r.inserted_at >= ^since,
+        select: %{identity_id: r.identity_id, post_id: r.post_id},
+        union_all: ^boosts
 
-    # Group by identity pair and upsert
-    interactions
-    |> Enum.filter(fn %{identity_id: id, target_identity_id: tid} -> id != tid end)
-    |> Enum.group_by(fn %{identity_id: id, target_identity_id: tid} -> {id, tid} end)
-    |> Enum.each(fn {{identity_id, target_id}, items} ->
-      count = length(items)
-      now = DateTime.utc_now() |> DateTime.truncate(:microsecond)
+    counts =
+      from x in subquery(interactions),
+        join: i in Identity,
+        on: i.id == x.identity_id and i.is_local == true,
+        join: p in Post,
+        on: p.id == x.post_id and p.identity_id != x.identity_id,
+        group_by: [x.identity_id, p.identity_id],
+        select: %{
+          id: fragment("gen_random_uuid()"),
+          identity_id: x.identity_id,
+          target_identity_id: p.identity_id,
+          interaction_count: count(),
+          last_interaction: type(^now, :utc_datetime_usec),
+          inserted_at: type(^now, :utc_datetime_usec),
+          updated_at: type(^now, :utc_datetime_usec)
+        }
 
-      %Signals{}
-      |> Signals.changeset(%{
-        identity_id: identity_id,
-        target_identity_id: target_id,
-        interaction_count: count,
-        last_interaction: now
-      })
-      |> Repo.insert(
-        on_conflict: [set: [interaction_count: count, last_interaction: now, updated_at: now]],
-        conflict_target: [:identity_id, :target_identity_id]
-      )
-    end)
+    Repo.insert_all(Signals, counts,
+      on_conflict: {:replace, [:interaction_count, :last_interaction, :updated_at]},
+      conflict_target: [:identity_id, :target_identity_id]
+    )
 
     :ok
   end
@@ -217,49 +246,6 @@ defmodule Hybridsocial.Feeds.Algorithm do
     |> Keyword.get(:limit, @default_limit)
     |> min(@max_limit)
     |> max(1)
-  end
-
-  # Look up the cursor's row first, then row-tuple compare against
-  # (inserted_at, id). UUID-vs-timestamp lex compares freeze the feed
-  # after the first page (see feedback memory).
-  defp resolve_cursor(opts) do
-    cond do
-      max_id = Keyword.get(opts, :max_id) ->
-        case lookup_post_cursor(max_id),
-          do: (
-            nil -> nil
-            {ia, id} -> {:older, ia, id}
-          )
-
-      min_id = Keyword.get(opts, :min_id) ->
-        case lookup_post_cursor(min_id),
-          do: (
-            nil -> nil
-            {ia, id} -> {:newer, ia, id}
-          )
-
-      true ->
-        nil
-    end
-  end
-
-  defp lookup_post_cursor(id) when is_binary(id) do
-    case Repo.one(from p in Post, where: p.id == ^id, select: {p.inserted_at, p.id}) do
-      nil -> nil
-      {ia, pid} -> {ia, pid}
-    end
-  end
-
-  defp lookup_post_cursor(_), do: nil
-
-  defp apply_post_cursor(query, nil), do: query
-
-  defp apply_post_cursor(query, {:older, ia, id}) do
-    where(query, [p], fragment("(?, ?) < (?, ?)", p.inserted_at, p.id, ^ia, type(^id, Ecto.UUID)))
-  end
-
-  defp apply_post_cursor(query, {:newer, ia, id}) do
-    where(query, [p], fragment("(?, ?) > (?, ?)", p.inserted_at, p.id, ^ia, type(^id, Ecto.UUID)))
   end
 
   defp tags_to_map(tags) when is_list(tags) do
