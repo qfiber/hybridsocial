@@ -5,7 +5,7 @@ defmodule Hybridsocial.Feeds.PrewarmWorker do
 
   Every cycle it refreshes:
 
-    * the global timeline snapshot (with and without replies), and
+    * the global timeline snapshot (with replies it is made on request), and
     * the top trending hashtag timelines.
 
   Long-tail hashtags that aren't trending are not prewarmed — there are
@@ -48,15 +48,13 @@ defmodule Hybridsocial.Feeds.PrewarmWorker do
   end
 
   defp refresh_global do
-    for include_replies <- [false, true] do
-      safe("global(include_replies=#{include_replies})", fn ->
-        Snapshot.refresh(Snapshot.global_key(include_replies), fn ->
-          [viewer_id: nil, include_replies: include_replies, include_locked: true]
-          |> Feeds.global_timeline()
-          |> PostSerializer.serialize_many(current_identity_id: nil)
-        end)
+    safe("global", fn ->
+      Snapshot.refresh(Snapshot.global_key(false), fn ->
+        [viewer_id: nil, include_replies: false, include_locked: true]
+        |> Feeds.global_timeline()
+        |> PostSerializer.serialize_many(current_identity_id: nil)
       end)
-    end
+    end)
   end
 
   defp refresh_trending_tags do
