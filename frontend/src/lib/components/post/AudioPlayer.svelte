@@ -3,6 +3,7 @@
   import type { MediaAttachment, Identity } from '$lib/api/types.js';
   import Avatar from '$lib/components/ui/Avatar.svelte';
   import { t } from '$lib/stores/i18n.js';
+  import { barLevel, drawBars, loadPeaks, soften } from '$lib/utils/waveform.js';
 
   // Audio player with an iOS/macOS-style bar waveform. Idle, it shows the
   // amplitude envelope baked from the decoded PCM (real per-slice
@@ -29,10 +30,6 @@
   let peaksLoaded = $state(false);
 
   const SPEEDS = [1, 1.25, 1.5, 1.75, 2];
-  // Source resolution we bake from the decoded clip. The number of bars
-  // actually drawn is derived from the canvas width; this is just the
-  // envelope we resample down from.
-  const BIN_COUNT = 400;
 
   let rafId: number | null = null;
 
@@ -54,46 +51,12 @@
 
   async function loadWaveform() {
     if (!media.url) return;
-    try {
-      const res = await fetch(media.url, { credentials: 'omit' });
-      if (!res.ok) return;
-      const buf = await res.arrayBuffer();
-
-      const Ctx = (window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext) as
-        | typeof AudioContext
-        | undefined;
-      if (!Ctx) return;
-      const ctx = new Ctx();
-      const audio = await ctx.decodeAudioData(buf);
-
-      const channelData = audio.getChannelData(0);
-      const step = Math.floor(channelData.length / BIN_COUNT) || 1;
-      const result: number[] = new Array(BIN_COUNT);
-      for (let i = 0; i < BIN_COUNT; i++) {
-        let sum = 0;
-        const start = i * step;
-        const end = Math.min(start + step, channelData.length);
-        for (let j = start; j < end; j++) sum += Math.abs(channelData[j]);
-        result[i] = sum / Math.max(1, end - start);
-      }
-
-      const max = Math.max(...result, 0.001);
-      // Normalise 0..1 against the loudest slice. Keep a tiny floor so
-      // silent gaps still read as small dashes (like a voice memo) —
-      // every value here is measured amplitude, never synthetic.
-      peaks = result.map((v) => Math.max(0.02, v / max));
-      peaksLoaded = true;
-      try { await ctx.close(); } catch { /* ignore */ }
-      drawWaveform();
-    } catch {
-      // Decode failed (CORS / unsupported codec). Render a flat minimal
-      // baseline rather than a fake waveform — bars must reflect real
-      // audio only, so we show "no data" honestly instead of inventing peaks.
-      peaks = new Array(BIN_COUNT).fill(0.03);
-      peaksLoaded = true;
-      drawWaveform();
-    }
+    const measured = await loadPeaks(media.url);
+    // Without data, a flat minimal baseline rather than a fake waveform:
+    // the bars must reflect real audio only.
+    peaks = measured?.levels ?? [0.03];
+    peaksLoaded = true;
+    drawWaveform();
   }
 
   // Pull a fresh real-time frequency frame, exponentially smoothed so
@@ -119,35 +82,6 @@
     return liveSmooth.subarray(0, useful);
   }
 
-  // Draw one rounded, vertically-centred bar filled with a vertical
-  // gradient that's solid at the centre line and fades out toward the top
-  // and bottom tips — a soft, glowing look instead of hard-edged bars.
-  function fadeBar(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    midY: number,
-    half: number,
-    bw: number,
-    rgb: string,
-    alpha: number,
-  ) {
-    const yTop = midY - half;
-    const bh = half * 2;
-    const g = ctx.createLinearGradient(0, yTop, 0, midY + half);
-    g.addColorStop(0, `rgba(${rgb}, ${alpha * 0.05})`);
-    g.addColorStop(0.5, `rgba(${rgb}, ${alpha})`);
-    g.addColorStop(1, `rgba(${rgb}, ${alpha * 0.05})`);
-    ctx.fillStyle = g;
-    const r = Math.min(bw / 2, half);
-    if (typeof ctx.roundRect === 'function') {
-      ctx.beginPath();
-      ctx.roundRect(x, yTop, bw, bh, r);
-      ctx.fill();
-    } else {
-      ctx.fillRect(x, yTop, bw, bh);
-    }
-  }
-
   // iOS/macOS voice-memo waveform: vertically-centred rounded bars, one
   // per slot, each bar's height set by the REAL decoded amplitude for
   // that slice of the clip (resampled from `peaks`). Bars before the
@@ -155,27 +89,6 @@
   // under the playhead gets a brief highlight while playing.
   function drawWaveform() {
     if (!canvasEl) return;
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvasEl.getBoundingClientRect();
-    const w = rect.width;
-    const h = rect.height;
-    if (w === 0 || h === 0) return;
-    canvasEl.width = w * dpr;
-    canvasEl.height = h * dpr;
-    const ctx = canvasEl.getContext('2d');
-    if (!ctx) return;
-    ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, w, h);
-
-    // Thin bars with a small gap.
-    const BAR_W = 2;
-    const GAP = 2;
-    const slot = BAR_W + GAP;
-    const barCount = Math.max(1, Math.floor((w + GAP) / slot));
-    const midY = h / 2;
-    const maxHalf = h / 2 - 1;
-    const minHalf = 1;
-
     const ACCENT = '97, 226, 255';
     const HEAD = '184, 242, 255';
     const DIM = '230, 242, 245';
@@ -185,61 +98,17 @@
     // signal — not a synthetic animation.
     const live = playing ? sampleLive() : null;
     if (live) {
-      for (let i = 0; i < barCount; i++) {
-        const b0 = Math.floor((i / barCount) * live.length);
-        const b1 = Math.min(
-          live.length,
-          Math.max(b0 + 1, Math.ceil(((i + 1) / barCount) * live.length)),
-        );
-        let sum = 0;
-        for (let j = b0; j < b1; j++) sum += live[j];
-        const amp = sum / (b1 - b0);
-        const half = Math.max(minHalf, Math.pow(amp, 0.85) * maxHalf);
-        fadeBar(ctx, i * slot, midY, half, BAR_W, ACCENT, 1);
-      }
+      drawBars(canvasEl, (i, n) => ({ height: Math.pow(barLevel(live, i, n), 0.85), rgb: ACCENT, alpha: 1 }));
     } else if (peaks.length > 0) {
       const progress = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
-      const playhead = progress * barCount;
-      const headIdx = Math.floor(playhead);
-
-      for (let i = 0; i < barCount; i++) {
-        // Average the real envelope samples falling in this bar's slice —
-        // no interpolation-invented values, just measured amplitude.
-        const a0 = Math.floor((i / barCount) * peaks.length);
-        const a1 = Math.min(
-          peaks.length,
-          Math.max(a0 + 1, Math.ceil(((i + 1) / barCount) * peaks.length)),
-        );
-        let sum = 0;
-        for (let j = a0; j < a1; j++) sum += peaks[j];
-        const amp = sum / (a1 - a0);
-
-        // Mild perceptual curve (as iOS does): gently compress the dynamic
-        // range so quiet-but-present passages stay visible next to the
-        // peaks, while keeping the pronounced silent gaps.
-        const half = Math.max(minHalf, Math.pow(amp, 0.72) * maxHalf);
-
-        if (i < headIdx) fadeBar(ctx, i * slot, midY, half, BAR_W, ACCENT, 1);
-        else if (playing && i === headIdx) fadeBar(ctx, i * slot, midY, half, BAR_W, HEAD, 1);
-        else fadeBar(ctx, i * slot, midY, half, BAR_W, DIM, 0.28);
-      }
-    } else {
-      return;
+      drawBars(canvasEl, (i, n) => {
+        const head = Math.floor(progress * n);
+        const height = soften(barLevel(peaks, i, n));
+        if (i < head) return { height, rgb: ACCENT, alpha: 1 };
+        if (playing && i === head) return { height, rgb: HEAD, alpha: 1 };
+        return { height, rgb: DIM, alpha: 0.28 };
+      });
     }
-
-    // Fade the whole row out at the left and right ends so it doesn't butt
-    // hard against the container edges. One destination-in pass masks the
-    // already-drawn bars by a horizontal alpha ramp.
-    ctx.globalCompositeOperation = 'destination-in';
-    const edge = 0.12;
-    const mask = ctx.createLinearGradient(0, 0, w, 0);
-    mask.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    mask.addColorStop(edge, 'rgba(0, 0, 0, 1)');
-    mask.addColorStop(1 - edge, 'rgba(0, 0, 0, 1)');
-    mask.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = mask;
-    ctx.fillRect(0, 0, w, h);
-    ctx.globalCompositeOperation = 'source-over';
   }
 
   // While playing, redraw each frame so the played-bar fill and the

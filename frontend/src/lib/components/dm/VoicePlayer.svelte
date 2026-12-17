@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { t } from '$lib/stores/i18n.js';
+  import { barLevel, drawBars, loadPeaks, soften, textRgb } from '$lib/utils/waveform.js';
 
   // A compact voice-note player for DM audio attachments (and the composer
   // preview). The native <audio controls> collapsed to nothing inside a
@@ -22,8 +23,64 @@
     if ((e as CustomEvent).detail !== audio && audio && !audio.paused) audio.pause();
   }
 
+  // The waveform lies under the seek bar, which stays as it was for the
+  // keyboard and screen readers, and shows by itself until there is one.
+  const MAX_BYTES = 3 * 1024 * 1024;
+  let canvas = $state<HTMLCanvasElement | null>(null);
+  let levels = $state<number[]>([]);
+  let frame: number | null = null;
+
+  function draw() {
+    if (!canvas || levels.length === 0) return;
+    const rgb = textRgb(canvas);
+    const at = duration > 0 ? (audio?.currentTime ?? 0) / duration : 0;
+    drawBars(canvas, (i, n) => ({
+      height: soften(barLevel(levels, i, n)),
+      rgb,
+      alpha: at > 0 && i < at * n ? 1 : 0.4,
+    }));
+  }
+
+  function animate() {
+    draw();
+    frame = playing ? requestAnimationFrame(animate) : null;
+  }
+
+  $effect(() => {
+    if (playing && frame === null) frame = requestAnimationFrame(animate);
+  });
+  $effect(() => {
+    void [current, duration, levels];
+    if (!playing) draw();
+  });
+
+  // Only those on screen: a conversation may hold many.
+  $effect(() => {
+    const el = canvas;
+    const url = src;
+    if (!el) return;
+    levels = [];
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      seen.disconnect();
+      void loadPeaks(url, MAX_BYTES).then((p) => {
+        if (!p || url !== src) return;
+        levels = p.levels;
+        if (!duration) duration = p.duration;
+      });
+    });
+    seen.observe(el);
+    const resized = new ResizeObserver(draw);
+    resized.observe(el);
+    return () => {
+      seen.disconnect();
+      resized.disconnect();
+    };
+  });
+
   onMount(() => window.addEventListener(PLAY_EVENT, onOtherPlay));
   onDestroy(() => {
+    if (frame !== null) cancelAnimationFrame(frame);
     if (typeof window !== 'undefined') window.removeEventListener(PLAY_EVENT, onOtherPlay);
     audio?.pause();
   });
@@ -121,18 +178,21 @@
     >
       <span class="material-symbols-outlined" aria-hidden="true">{playing ? 'pause' : 'play_arrow'}</span>
     </button>
-    <input
-      class="voice-seek"
-      type="range"
-      min="0"
-      max={duration || 0}
-      step="0.1"
-      value={current}
-      oninput={seek}
-      disabled={!duration}
-      style="--voice-progress: {progress}%"
-      aria-label={$t('dm.voice_seek')}
-    />
+    <span class="voice-track" class:measured={levels.length > 0}>
+      <canvas bind:this={canvas} aria-hidden="true"></canvas>
+      <input
+        class="voice-seek"
+        type="range"
+        min="0"
+        max={duration || 0}
+        step="0.1"
+        value={current}
+        oninput={seek}
+        disabled={!duration}
+        style="--voice-progress: {progress}%"
+        aria-label={$t('dm.voice_seek')}
+      />
+    </span>
     <span class="voice-time">{fmt(playing || current > 0 ? current : duration)}</span>
   {/if}
 </div>
@@ -179,11 +239,30 @@
     }
   }
 
+  .voice-track {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+  }
+
+  .voice-track canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
   .voice-seek {
     flex: 1;
     min-width: 0;
     height: 4px;
     margin: 0;
+    /* Inputs don't take the bubble's text colour by themselves. */
+    color: inherit;
     appearance: none;
     -webkit-appearance: none;
     border-radius: 999px;
@@ -213,6 +292,23 @@
     border: none;
     border-radius: 50%;
     background: currentColor;
+  }
+
+  .measured .voice-seek {
+    height: 100%;
+    background: none;
+  }
+
+  .measured .voice-seek::-webkit-slider-thumb {
+    width: 3px;
+    height: 28px;
+    border-radius: 2px;
+  }
+
+  .measured .voice-seek::-moz-range-thumb {
+    width: 3px;
+    height: 28px;
+    border-radius: 2px;
   }
 
   .voice-time {
