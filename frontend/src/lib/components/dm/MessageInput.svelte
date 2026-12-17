@@ -3,6 +3,7 @@
   import { onDestroy } from 'svelte';
   import { uploadMedia } from '$lib/api/media.js';
   import VoicePlayer from '$lib/components/dm/VoicePlayer.svelte';
+  import { drawBars, soften, textRgb } from '$lib/utils/waveform.js';
   import type { MediaAttachment } from '$lib/api/types.js';
   import { addToast } from '$lib/stores/toast.js';
   import { currentUser } from '$lib/stores/auth.js';
@@ -168,6 +169,35 @@
   let recordTimer: ReturnType<typeof setInterval> | null = null;
   let discardOnStop = false;
 
+  // The voice as it is being recorded: ten bars a second, the newest last.
+  let meterCanvas = $state<HTMLCanvasElement | null>(null);
+  let meter: AudioContext | null = null;
+  let meterTimer: ReturnType<typeof setInterval> | null = null;
+
+  function startMeter(stream: MediaStream) {
+    try {
+      meter = new AudioContext();
+      const analyser = meter.createAnalyser();
+      analyser.fftSize = 4096;
+      meter.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      const heard: number[] = [];
+      meterTimer = setInterval(() => {
+        analyser.getFloatTimeDomainData(samples);
+        let sum = 0;
+        for (const v of samples) sum += Math.abs(v);
+        // Speech averages far below full scale.
+        heard.push(Math.min(1, (sum / samples.length) * 6));
+        if (heard.length > 1000) heard.shift();
+        if (!meterCanvas) return;
+        const rgb = textRgb(meterCanvas);
+        drawBars(meterCanvas, (i, n) => ({ height: soften(heard[heard.length - n + i] ?? 0), rgb, alpha: 1 }));
+      }, 100);
+    } catch {
+      // Recording works without it.
+    }
+  }
+
   let recordLabel = $derived(
     `${Math.floor(recordSeconds / 60)}:${String(recordSeconds % 60).padStart(2, '0')}`,
   );
@@ -210,6 +240,7 @@
     mediaRecorder.start();
     recording = true;
     recordSeconds = 0;
+    startMeter(recordStream);
     recordTimer = setInterval(() => {
       recordSeconds += 1;
       // Stop at the tier's max audio duration so the upload isn't rejected.
@@ -234,6 +265,10 @@
       clearInterval(recordTimer);
       recordTimer = null;
     }
+    if (meterTimer) clearInterval(meterTimer);
+    meterTimer = null;
+    void meter?.close();
+    meter = null;
     recordStream?.getTracks().forEach((t) => t.stop());
     recordStream = null;
     recording = false;
@@ -408,6 +443,7 @@
     <div class="recording-bar" role="status">
       <span class="recording-dot" aria-hidden="true"></span>
       <span class="recording-time">{$t('dm.recording')} <span dir="ltr">{recordLabel}</span></span>
+      <canvas bind:this={meterCanvas} class="recording-wave" aria-hidden="true"></canvas>
       <div class="recording-actions">
         <button type="button" class="recording-cancel" onclick={cancelRecording} aria-label={$t('dm.cancel_recording')}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
@@ -626,8 +662,13 @@
     50% { opacity: 0.3; }
   }
 
-  .recording-time {
+  .recording-wave {
     flex: 1;
+    min-width: 0;
+    height: 32px;
+  }
+
+  .recording-time {
     font-size: var(--text-sm);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
