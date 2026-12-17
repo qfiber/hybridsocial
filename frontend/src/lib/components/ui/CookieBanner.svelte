@@ -1,5 +1,6 @@
 <script lang="ts">
   import { acceptCookies } from '$lib/stores/consent.js';
+  import { t } from '$lib/stores/i18n.js';
 
   let { onaccept }: { onaccept?: () => void } = $props();
 
@@ -19,22 +20,20 @@
       </svg>
     </div>
 
-    <h2 class="cookie-title">This site uses cookies</h2>
+    <h2 class="cookie-title">{$t('cookies.title')}</h2>
 
     <p class="cookie-text">
-      We use essential cookies to keep you signed in and provide core functionality.
-      These cookies are required — the site cannot work without them.
-      We do not use tracking or advertising cookies.
+      {$t('cookies.text')}
     </p>
 
     <div class="cookie-links">
-      <a href="/legal/privacy" class="cookie-link" data-sveltekit-reload>Privacy Policy</a>
+      <a href="/legal/privacy" class="cookie-link" data-sveltekit-reload>{$t('cookies.privacy')}</a>
       <span class="cookie-dot">&middot;</span>
-      <a href="/legal/terms" class="cookie-link" data-sveltekit-reload>Terms of Service</a>
+      <a href="/legal/terms" class="cookie-link" data-sveltekit-reload>{$t('cookies.terms')}</a>
     </div>
 
     <button class="cookie-accept" onclick={handleAccept}>
-      Accept &amp; Continue
+      {$t('cookies.accept')}
     </button>
   </div>
 </div>
