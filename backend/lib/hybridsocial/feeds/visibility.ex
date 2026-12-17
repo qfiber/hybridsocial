@@ -150,19 +150,9 @@ defmodule Hybridsocial.Feeds.Visibility do
   def apply_block_filter(query, nil), do: query
 
   def apply_block_filter(query, viewer_identity_id) do
-    blocked_by_viewer =
-      Block
-      |> where([b], b.blocker_id == ^viewer_identity_id)
-      |> select([b], b.blocked_id)
-
-    blocked_viewer =
-      Block
-      |> where([b], b.blocked_id == ^viewer_identity_id)
-      |> select([b], b.blocker_id)
-
     query
-    |> where([p], p.identity_id not in subquery(blocked_by_viewer))
-    |> where([p], p.identity_id not in subquery(blocked_viewer))
+    |> without_authors(where(Block, [b], b.blocker_id == ^viewer_identity_id), key: :blocked_id)
+    |> without_authors(where(Block, [b], b.blocked_id == ^viewer_identity_id), key: :blocker_id)
   end
 
   @doc """
@@ -174,13 +164,12 @@ defmodule Hybridsocial.Feeds.Visibility do
   def apply_mute_filter(query, viewer_identity_id) do
     now = DateTime.utc_now()
 
-    muted_ids =
+    mutes =
       Mute
       |> where([m], m.muter_id == ^viewer_identity_id)
       |> where([m], is_nil(m.expires_at) or m.expires_at > ^now)
-      |> select([m], m.muted_id)
 
-    where(query, [p], p.identity_id not in subquery(muted_ids))
+    without_authors(query, mutes, key: :muted_id)
   end
 
   @doc """
@@ -250,8 +239,8 @@ defmodule Hybridsocial.Feeds.Visibility do
   def apply_boost_suspension_filter(query) do
     query
     |> apply_suspension_filter()
-    |> without_authors(suspended_account_ids(), :boosted)
-    |> without_authors(authors_on_domains_under("suspend"), :boosted)
+    |> without_authors(suspended_account_ids(), of: :boosted)
+    |> without_authors(authors_on_domains_under("suspend"), of: :boosted)
   end
 
   @doc """
@@ -361,18 +350,12 @@ defmodule Hybridsocial.Feeds.Visibility do
 
   # `NOT EXISTS`, as PostgreSQL misjudges how many rows `NOT IN` leaves and what
   # it costs, and then reads the whole posts table for a page of 20.
-  defp without_authors(query, author_ids) do
-    case query do
-      %Ecto.Query{from: %{as: name}} when not is_nil(name) ->
-        without_authors(query, author_ids, name)
-
-      _ ->
-        query |> from(as: :post) |> without_authors(author_ids, :post)
-    end
-  end
-
-  defp without_authors(query, author_ids, binding) do
-    hidden = where(author_ids, [i], i.id == parent_as(^binding).identity_id)
+  defp without_authors(query, hidden, opts \\ []) do
+    query = Ecto.Queryable.to_query(query)
+    query = if query.from.as, do: query, else: from(query, as: :post)
+    binding = Keyword.get(opts, :of, query.from.as)
+    key = Keyword.get(opts, :key, :id)
+    hidden = where(hidden, [h], field(h, ^key) == parent_as(^binding).identity_id)
     where(query, not exists(hidden))
   end
 

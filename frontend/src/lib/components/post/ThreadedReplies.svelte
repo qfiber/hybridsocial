@@ -9,13 +9,32 @@
     rootPostId,
     rootAccountId,
     maxDepth = 4,
+    loadMore,
   }: {
     descendants: Post[];
     rootPostId: string;
     /** Root post's author: flat replies to them need no "Replying to" name. */
     rootAccountId: string;
     maxDepth?: number;
+    /** Given while the thread has more replies than `descendants`. */
+    loadMore?: () => Promise<void>;
   } = $props();
+
+  let loadingMore = $state(false);
+  let moreFailed = $state(false);
+
+  async function more() {
+    if (!loadMore || loadingMore) return;
+    loadingMore = true;
+    moreFailed = false;
+    try {
+      await loadMore();
+    } catch {
+      moreFailed = true;
+    } finally {
+      loadingMore = false;
+    }
+  }
 
   // Flat layout: every reply, oldest first. A reply to someone other than
   // the root author names who it answers, since the nesting no longer shows it.
@@ -97,6 +116,13 @@
     {#each tree as node, i (node.post.id)}
       {@render replyNode(node, i < tree.length - 1, maxDepth)}
     {/each}
+  {/if}
+  {#if loadMore}
+    <button type="button" class="view-replies-btn" onclick={more} disabled={loadingMore}>
+      <span class="material-symbols-outlined view-replies-icon" aria-hidden="true">forum</span>
+      {loadingMore ? $t('comments.loading') : $t('thread.load_more')}
+    </button>
+    {#if moreFailed}<p role="alert">{$t('comments.load_failed')}</p>{/if}
   {/if}
 </div>
 

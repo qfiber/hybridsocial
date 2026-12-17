@@ -246,14 +246,22 @@ defmodule Hybridsocial.Feeds do
     * `:since_id` - return posts newer than this id
   """
   def hashtag_timeline(hashtag, opts \\ []) do
-    if Hybridsocial.Moderation.hashtag_hidden?(hashtag) do
+    # Looked up on its own, so that PostgreSQL can tell a popular tag.
+    tag_id =
+      Repo.one(
+        from h in Hybridsocial.Social.Hashtag,
+          where: h.name == ^String.downcase(hashtag),
+          select: h.id
+      )
+
+    if is_nil(tag_id) or Hybridsocial.Moderation.hashtag_hidden?(hashtag) do
       []
     else
-      fetch_hashtag_timeline(hashtag, opts)
+      fetch_hashtag_timeline(tag_id, opts)
     end
   end
 
-  defp fetch_hashtag_timeline(hashtag, opts) do
+  defp fetch_hashtag_timeline(tag_id, opts) do
     limit = parse_limit(opts)
     viewer_id = Keyword.get(opts, :viewer_id)
 
@@ -261,9 +269,7 @@ defmodule Hybridsocial.Feeds do
     # prewarmed tag, and matched `#linuxmint` under `#linux`.
     tagged_post_ids =
       from(ph in "post_hashtags",
-        join: h in Hybridsocial.Social.Hashtag,
-        on: h.id == ph.hashtag_id,
-        where: h.name == ^String.downcase(hashtag),
+        where: ph.hashtag_id == type(^tag_id, Ecto.UUID),
         select: ph.post_id
       )
 

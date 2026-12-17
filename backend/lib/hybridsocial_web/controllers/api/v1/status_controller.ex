@@ -503,6 +503,10 @@ defmodule HybridsocialWeb.Api.V1.StatusController do
   # Ancestors are never filtered — the parent context is always the
   # full lineage. Pass `media_id=none` to fetch only post-level
   # replies (target_media_id IS NULL).
+  #
+  # A long thread can be read in pages: `limit` replies at a time, then the same
+  # with `after` set to the `next` of the last answer. `next` is null at the end.
+  # A page has no use for `media_id`, whose replies are found from the top.
   def context(conn, %{"id" => id} = params) do
     identity_id = current_identity_id(conn)
     media_filter = parse_media_filter(params["media_id"])
@@ -522,8 +526,22 @@ defmodule HybridsocialWeb.Api.V1.StatusController do
            ) do
           conn |> put_status(:not_found) |> json(%{error: "status.not_found"})
         else
-          fetch_thread(conn, id, identity_id, media_filter)
+          opts = if media_filter == :all, do: thread_page(params), else: []
+          fetch_thread(conn, id, identity_id, media_filter, opts)
         end
+    end
+  end
+
+  defp thread_page(params) do
+    limit =
+      case Integer.parse(to_string(params["limit"])) do
+        {n, ""} -> [limit: n]
+        _ -> []
+      end
+
+    case Ecto.UUID.cast(params["after"]) do
+      {:ok, id} -> [{:after, id} | limit]
+      :error -> limit
     end
   end
 
@@ -573,18 +591,10 @@ defmodule HybridsocialWeb.Api.V1.StatusController do
   defp direct_reply_matches?(post, {:media, media_id}),
     do: Map.get(post, :target_media_id) == media_id
 
-  defp fetch_thread(conn, id, identity_id, media_filter) do
-    case Posts.get_thread(id) do
-      {:ok, %{ancestors: ancestors, descendants: descendants}} ->
-        # Strip any post the viewer can't read — keeps direct replies
-        # scoped to their audience even though the thread-root check
-        # already gated entry.
-        ancestors = Enum.filter(ancestors, &Posts.viewer_can_read?(&1, identity_id))
-
-        descendants =
-          descendants
-          |> Enum.filter(&Posts.viewer_can_read?(&1, identity_id))
-          |> filter_by_target_media(id, media_filter)
+  defp fetch_thread(conn, id, identity_id, media_filter, opts) do
+    case Posts.get_thread(id, identity_id, opts) do
+      {:ok, %{ancestors: ancestors, descendants: descendants, next: next}} ->
+        descendants = filter_by_target_media(descendants, id, media_filter)
 
         # Suspended authors drop out of the thread, and the tombstones below
         # keep the replies to their posts attached to the conversation.
@@ -604,13 +614,21 @@ defmodule HybridsocialWeb.Api.V1.StatusController do
           PostSerializer.serialize_many(descendants, current_identity_id: identity_id)
 
         # Insert tombstones for gaps (exclude the focused post itself)
-        serialized_ancestors = insert_tombstones(serialized_ancestors, id)
-        serialized_descendants = insert_descendant_tombstones(serialized_descendants, id)
+        serialized_ancestors = insert_tombstones(serialized_ancestors, [id])
+
+        # A reply's parent may be on an earlier page, and then isn't missing.
+        earlier =
+          if opts[:after],
+            do: descendants |> Enum.map(& &1.parent_id) |> Posts.readable_ids(identity_id),
+            else: []
+
+        serialized_descendants =
+          insert_tombstones(serialized_descendants, [id | Enum.to_list(earlier)])
 
         conn
         |> put_status(:ok)
         |> Compat.json(
-          %{ancestors: serialized_ancestors, descendants: serialized_descendants},
+          %{ancestors: serialized_ancestors, descendants: serialized_descendants, next: next},
           :context
         )
 
@@ -833,32 +851,11 @@ defmodule HybridsocialWeb.Api.V1.StatusController do
     end
   end
 
-  # Insert tombstones for gaps in ancestor chain
-  defp insert_tombstones(ancestors, focused_id) do
-    known_ids = MapSet.new([focused_id | Enum.map(ancestors, & &1[:id])])
+  # Put a tombstone before a post whose parent is neither here nor known
+  defp insert_tombstones(posts, known) do
+    known_ids = MapSet.new(known ++ Enum.map(posts, & &1[:id]))
 
-    ancestors
-    |> Enum.reduce({[], nil}, fn post, {acc, _prev_id} ->
-      parent = post[:parent_id]
-
-      acc =
-        if parent && !MapSet.member?(known_ids, parent) &&
-             !Enum.any?(acc, fn p -> p[:id] == parent end) do
-          [PostSerializer.serialize_tombstone(parent) | acc]
-        else
-          acc
-        end
-
-      {acc ++ [post], post[:id]}
-    end)
-    |> elem(0)
-  end
-
-  # Insert tombstones for orphaned descendants
-  defp insert_descendant_tombstones(descendants, focused_id) do
-    known_ids = MapSet.new([focused_id | Enum.map(descendants, & &1[:id])])
-
-    Enum.flat_map(descendants, fn post ->
+    Enum.flat_map(posts, fn post ->
       parent = post[:parent_id]
 
       if parent && !MapSet.member?(known_ids, parent) do

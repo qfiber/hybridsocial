@@ -283,6 +283,24 @@ defmodule HybridsocialWeb.Api.V1.StatusControllerTest do
       assert is_list(response["ancestors"])
       assert is_list(response["descendants"])
     end
+
+    test "a later page doesn't call the parent on an earlier one removed", %{
+      conn: conn,
+      identity: identity
+    } do
+      {:ok, root} = Posts.create_post(identity.id, %{"content" => "Root"})
+      {:ok, a} = Posts.create_post(identity.id, %{"content" => "a", "parent_id" => root.id})
+      {:ok, b} = Posts.create_post(identity.id, %{"content" => "b", "parent_id" => a.id})
+
+      page = fn query ->
+        conn |> get("/api/v1/statuses/#{root.id}/context?limit=1#{query}") |> json_response(200)
+      end
+
+      assert %{"descendants" => [%{"id" => first}], "next" => next} = page.("")
+      assert first == a.id
+      assert %{"descendants" => [%{"id" => second}]} = page.("&after=#{next}")
+      assert second == b.id
+    end
   end
 
   describe "POST /api/v1/statuses/:id/pin" do

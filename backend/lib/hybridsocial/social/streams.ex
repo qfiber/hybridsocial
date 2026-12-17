@@ -6,7 +6,7 @@ defmodule Hybridsocial.Social.Streams do
 
   alias Hybridsocial.Accounts.Identity
   alias Hybridsocial.Repo
-  alias Hybridsocial.Social.{StreamView, Post}
+  alias Hybridsocial.Social.{Boost, Post, StreamView}
 
   @default_limit 20
   @max_limit 40
@@ -140,7 +140,8 @@ defmodule Hybridsocial.Social.Streams do
     query =
       Post
       |> join(:inner, [p], i in Identity, on: i.id == p.identity_id)
-      # First, as it narrows the most: PostgreSQL weighs the order of only 8 joins.
+      # First, as these narrow the most: PostgreSQL weighs the order of only 8 joins.
+      |> maybe_apply_locality(include_federated)
       |> filter_by_qualifying_video(orientation, min_duration)
       |> where([p], p.visibility == "public")
       |> where([p], is_nil(p.deleted_at))
@@ -153,7 +154,6 @@ defmodule Hybridsocial.Social.Streams do
       |> Hybridsocial.Feeds.Visibility.apply_silence_filter()
       |> Hybridsocial.Feeds.Visibility.apply_blocked_hashtag_filter()
       |> apply_viewer_blocks(viewer_id)
-      |> maybe_apply_locality(include_federated)
       |> apply_search(search)
       |> apply_cursor_filters(opts)
       |> apply_sort(Keyword.get(opts, :sort), Keyword.fetch!(opts, :trending_decay))
@@ -175,16 +175,26 @@ defmodule Hybridsocial.Social.Streams do
   # active, non-deleted boost by a local identity). The latter lets curated
   # federated video enter Streams without opening the feed to the whole
   # fediverse. `[p, i]` — i is the author Identity joined above.
+  #
+  # One list and not an `or`, so that PostgreSQL can start from it: few posts are
+  # local, and an `or` made it read every post there is.
   defp apply_local_or_boosted(query) do
-    where(
-      query,
-      [p, i],
-      i.is_local == true or
-        fragment(
-          "EXISTS (SELECT 1 FROM boosts b JOIN identities bi ON bi.id = b.identity_id WHERE b.post_id = ? AND b.deleted_at IS NULL AND bi.is_local = TRUE)",
-          p.id
-        )
-    )
+    boosted =
+      from b in Boost,
+        join: bi in Identity,
+        on: bi.id == b.identity_id,
+        where: is_nil(b.deleted_at) and bi.is_local == true,
+        select: b.post_id
+
+    local_or_boosted =
+      from m in Hybridsocial.Media.MediaFile,
+        join: mi in Identity,
+        on: mi.id == m.identity_id,
+        where: mi.is_local == true and is_nil(m.deleted_at) and like(m.content_type, "video/%"),
+        select: m.post_id,
+        union_all: ^boosted
+
+    where(query, [p], p.id in subquery(local_or_boosted))
   end
 
   # A signed-in viewer never sees clips they've moderated away — this is the

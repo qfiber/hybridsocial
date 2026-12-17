@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import type { Post } from '$lib/api/types.js';
-  import { getPost, getPostContext } from '$lib/api/statuses.js';
+  import { getPost, getPostContext, mergeReplies } from '$lib/api/statuses.js';
   import { addToast } from '$lib/stores/toast.js';
   import PostCard from '$lib/components/post/PostCard.svelte';
   import ThreadedReplies from '$lib/components/post/ThreadedReplies.svelte';
@@ -13,6 +13,7 @@
   let post = $state<Post | null>(null);
   let ancestors = $state<Post[]>([]);
   let descendants = $state<Post[]>([]);
+  let next = $state<string | null>(null);
   let loading = $state(true);
   let error = $state<string | null>(null);
 
@@ -26,6 +27,7 @@
     post = null;
     ancestors = [];
     descendants = [];
+    next = null;
 
     try {
       const [p, context] = await Promise.all([getPost(id), getPostContext(id)]);
@@ -35,12 +37,22 @@
       post = p;
       ancestors = context.ancestors || [];
       descendants = context.descendants || [];
+      next = context.next ?? null;
     } catch (e) {
       if (id !== postId) return;
       error = e instanceof Error ? e.message : 'Failed to load post';
     } finally {
       if (id === postId) loading = false;
     }
+  }
+
+  async function loadMore() {
+    const id = postId;
+    if (!next) return;
+    const context = await getPostContext(id, { after: next });
+    if (id !== postId) return;
+    descendants = mergeReplies(descendants, context.descendants);
+    next = context.next ?? null;
   }
 
   // Reload whenever the route id changes (in-app navigation between
@@ -162,7 +174,12 @@
       </div>
 
       <div class="thread-replies">
-        <ThreadedReplies {descendants} rootPostId={post.id} rootAccountId={post.account.id} />
+        <ThreadedReplies
+          {descendants}
+          rootPostId={post.id}
+          rootAccountId={post.account.id}
+          loadMore={next ? loadMore : undefined}
+        />
       </div>
     </div>
   {:else}

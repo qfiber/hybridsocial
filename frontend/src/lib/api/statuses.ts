@@ -52,16 +52,26 @@ export function translateStatus(id: string, targetLang: string): Promise<Transla
 
 export function getPostContext(
   id: string,
-  opts?: { mediaId?: string | null },
-): Promise<{ ancestors: Post[]; descendants: Post[] }> {
+  opts?: { mediaId?: string | null; after?: string },
+): Promise<{ ancestors: Post[]; descendants: Post[]; next?: string | null }> {
   // mediaId === null → only post-level replies (target_media_id IS NULL)
   // mediaId === string → only replies pinned to that media
-  // omitted → full thread
+  // omitted → the thread, a page at a time: pass `next` as `after` for more
   const params: Record<string, string> = {};
   if (opts && 'mediaId' in opts) {
     params.media_id = opts.mediaId === null ? 'none' : (opts.mediaId as string);
+  } else {
+    params.limit = '100';
+    if (opts?.after) params.after = opts.after;
   }
   return api.get(`/api/v1/statuses/${id}/context`, params);
+}
+
+/** Adds a page of replies. A real reply replaces its "removed" placeholder. */
+export function mergeReplies(have: Post[], page: Post[]): Post[] {
+  const byId = new Map(have.map((p) => [p.id, p]));
+  for (const p of page) if (!p.tombstone || !byId.has(p.id)) byId.set(p.id, p);
+  return [...byId.values()];
 }
 
 export function boostPost(id: string): Promise<Post> {

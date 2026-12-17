@@ -172,6 +172,7 @@
   "explore.empty_community": "لم يشارك أحد هنا منشورًا مؤخرًا",
   "explore.shared_by": "شاركه {names}",
   "explore.shared_by_more": "{count} آخرون",
+  "thread.load_more": "عرض المزيد من الردود",
   "thread.show_replies.zero": "عرض الردود",
   "thread.show_replies.one": "عرض ردّ آخر",
   "thread.show_replies.two": "عرض ردّين آخرين",
