@@ -7,6 +7,8 @@
   import { ApiError } from '$lib/api/client.js';
   import { powFields } from '$lib/utils/pow.js';
   import { instanceName } from '$lib/stores/instance.js';
+  import { tError } from '$lib/utils/i18n.js';
+  import { t } from '$lib/stores/i18n.js';
 
   // Check if we arrived with a token (from email link)
   let tokenFromUrl = $derived(page.url.searchParams.get('token') || '');
@@ -76,9 +78,9 @@
       emailSent = true;
     } catch (err) {
       if (err instanceof ApiError) {
-        error = err.body.error_description || err.body.error || 'Failed to send reset email';
+        error = err.body.error_description || tError(err.body.error);
       } else {
-        error = 'An unexpected error occurred. Please try again.';
+        error = tError('unknown');
       }
       // Captcha tokens are single-use; a retry needs a new one.
       captcha?.reset();
@@ -92,7 +94,7 @@
     error = '';
 
     if (newPassword !== confirmPassword) {
-      error = 'Passwords do not match';
+      error = $t('signup.password_mismatch');
       return;
     }
 
@@ -107,19 +109,11 @@
       step = 'done';
     } catch (err) {
       if (err instanceof ApiError) {
-        // Map backend error codes to clear, actionable messages.
         const code = err.body.error;
-        if (code === 'auth.reset_token_expired') {
-          error = 'This reset link has expired. Please request a new one below.';
-        } else if (code === 'auth.invalid_reset_token') {
-          error = 'This reset link is invalid or has already been used.';
-        } else {
-          // validation.failed etc. — ApiError.message already surfaces the
-          // first field-level detail (e.g. the 16-character minimum).
-          error = err.message || err.body.error_description || err.body.error || 'Failed to reset password';
-        }
+        // The length is all the server checks that this form doesn't.
+        error = code === 'validation.failed' ? $t('signup.password_range') : tError(code);
       } else {
-        error = 'An unexpected error occurred. Please try again.';
+        error = tError('unknown');
       }
     } finally {
       loading = false;
@@ -128,7 +122,7 @@
 </script>
 
 <svelte:head>
-  <title>Reset password - {$instanceName}</title>
+  <title>{$t('auth.reset_password')} - {$instanceName}</title>
 </svelte:head>
 
 <div class="auth-card">
@@ -139,24 +133,24 @@
         <polyline points="22 4 12 14.01 9 11.01"/>
       </svg>
     </div>
-    <h1 class="auth-title" style="text-align: center;">Password reset</h1>
+    <h1 class="auth-title" style="text-align: center;">{$t('reset.done_title')}</h1>
     <p class="auth-subtitle" style="text-align: center;">
-      Your password has been reset successfully. You can now log in with your new password.
+      {$t('reset.done')}
     </p>
     <a href="/login" class="auth-submit" style="text-decoration: none; text-align: center;">
-      Back to login
+      {$t('login.back')}
     </a>
   {:else if step === 'request'}
     <div class="auth-logo">
       <BrandMark size={40} />
     </div>
 
-    <h1 class="auth-title">Reset your password</h1>
-    <p class="auth-subtitle">Enter your email and we'll send you a reset link</p>
+    <h1 class="auth-title">{$t('reset.title')}</h1>
+    <p class="auth-subtitle">{$t('reset.hint')}</p>
 
     {#if emailSent}
       <div class="auth-success" role="status">
-        If an account exists with that email, we've sent a reset link. Check your inbox.
+        {$t('reset.sent')}
       </div>
     {/if}
 
@@ -169,7 +163,7 @@
 
     <form onsubmit={handleRequestReset} novalidate>
       <div class="auth-field">
-        <label for="reset-email" class="auth-label">EMAIL</label>
+        <label for="reset-email" class="auth-label">{$t('auth.email')}</label>
         <input
           id="reset-email"
           type="email"
@@ -201,20 +195,20 @@
       >
         {#if loading}
           <span class="auth-spinner" aria-hidden="true"></span>
-          Sending...
+          {$t('signup.sending')}
         {:else}
-          Send reset link
+          {$t('reset.send')}
         {/if}
       </button>
     </form>
 
     <p class="auth-footer">
-      Remember your password? <a href="/login" class="auth-footer-link">Log in</a>
+      {$t('reset.remember')} <a href="/login" class="auth-footer-link">{$t('auth.login')}</a>
     </p>
 
     {#if emailSent}
       <p class="auth-footer" style="margin-block-start: 8px;">
-        Have a token? <button type="button" class="auth-inline-link" onclick={() => { step = 'reset'; }}>Enter it here</button>
+        {$t('reset.have_token')} <button type="button" class="auth-inline-link" onclick={() => { step = 'reset'; }}>{$t('reset.enter_token')}</button>
       </p>
     {/if}
   {:else}
@@ -222,8 +216,8 @@
       <BrandMark size={40} />
     </div>
 
-    <h1 class="auth-title">Set new password</h1>
-    <p class="auth-subtitle">Enter your reset token and a new password</p>
+    <h1 class="auth-title">{$t('reset.new_title')}</h1>
+    <p class="auth-subtitle">{tokenFromUrl ? $t('reset.new_hint') : $t('reset.new_hint_token')}</p>
 
     {#if error}
       <div class="auth-error" role="alert">
@@ -235,12 +229,12 @@
     <form onsubmit={handleResetPassword} novalidate>
       {#if !tokenFromUrl}
         <div class="auth-field">
-          <label for="reset-token" class="auth-label">RESET TOKEN</label>
+          <label for="reset-token" class="auth-label">{$t('reset.token')}</label>
           <input
             id="reset-token"
             type="text"
             class="auth-input"
-            placeholder="Paste the token from your email"
+            placeholder={$t('reset.token_hint')}
             bind:value={token}
             required
             disabled={loading}
@@ -249,12 +243,12 @@
       {/if}
 
       <div class="auth-field">
-        <label for="new-password" class="auth-label">NEW PASSWORD</label>
+        <label for="new-password" class="auth-label">{$t('auth.new_password')}</label>
         <input
           id="new-password"
           type="password"
           class="auth-input"
-          placeholder="At least 16 characters"
+          placeholder={$t('signup.password_min')}
           bind:value={newPassword}
           required
           minlength={16}
@@ -264,20 +258,20 @@
       </div>
 
       <div class="auth-field">
-        <label for="confirm-new-password" class="auth-label">CONFIRM NEW PASSWORD</label>
+        <label for="confirm-new-password" class="auth-label">{$t('reset.confirm')}</label>
         <input
           id="confirm-new-password"
           type="password"
           class="auth-input"
           class:auth-input-error={passwordMismatch}
-          placeholder="Repeat your new password"
+          placeholder={$t('signup.repeat')}
           bind:value={confirmPassword}
           required
           disabled={loading}
           autocomplete="new-password"
         />
         {#if passwordMismatch}
-          <p class="auth-field-error" role="alert">Passwords do not match</p>
+          <p class="auth-field-error" role="alert">{$t('signup.password_mismatch')}</p>
         {/if}
       </div>
 
@@ -288,15 +282,15 @@
       >
         {#if loading}
           <span class="auth-spinner" aria-hidden="true"></span>
-          Resetting...
+          {$t('reset.resetting')}
         {:else}
-          Reset password
+          {$t('auth.reset_password')}
         {/if}
       </button>
     </form>
 
     <p class="auth-footer">
-      <a href="/login" class="auth-footer-link">Back to login</a>
+      <a href="/login" class="auth-footer-link">{$t('login.back')}</a>
     </p>
   {/if}
 </div>
