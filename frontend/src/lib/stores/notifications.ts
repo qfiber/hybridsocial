@@ -2,6 +2,7 @@ import { writable, derived } from 'svelte/store';
 import type { Notification } from '$lib/api/types.js';
 import { browser } from '$app/environment';
 import { serverReachable } from '$lib/stores/auth.js';
+import { isUserStreamOpen, listenToUserStream, reconnectUserStream } from './user-stream.js';
 
 interface NotificationState {
   items: Notification[];
@@ -18,10 +19,7 @@ export const notificationStore = writable<NotificationState>({
 export const unreadCount = derived(notificationStore, ($s) => $s.unreadCount);
 export const notifications = derived(notificationStore, ($s) => $s.items);
 
-let eventSource: EventSource | null = null;
-let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-let reconnectAttempts = 0;
-let onlineListener: (() => void) | null = null;
+let stopListening: (() => void) | null = null;
 
 // ---------------------------------------------------------------------------
 // Cross-tab sync (issue #8)
@@ -204,7 +202,7 @@ function scheduleOfflineFlip(): void {
     offlineGraceTimer = null;
     // If we reconnected during the wait, `markReachable()` already
     // cleared the state; bail without flipping.
-    if (eventSource && eventSource.readyState === EventSource.OPEN) {
+    if (isUserStreamOpen()) {
       serverReachable.set(true);
       return;
     }
@@ -272,21 +270,7 @@ export function clearAll(): void {
 
 export function connectNotificationStream(apiBase: string): void {
   if (!browser) return;
-  stopReconnectTimer();
-  closeEventSource();
   openSyncChannel();
-
-  // Listen once for the browser's "back online" event — as soon as
-  // the OS reports connectivity we retry immediately instead of
-  // waiting out the backoff timer.
-  if (!onlineListener) {
-    onlineListener = () => {
-      reconnectAttempts = 0;
-      stopReconnectTimer();
-      connectNotificationStream(apiBase);
-    };
-    window.addEventListener('online', onlineListener);
-  }
 
   // OS-level offline → flip the banner immediately. The grace window
   // exists to hide SSE-only blips while the API is healthy; once the
@@ -310,12 +294,9 @@ export function connectNotificationStream(apiBase: string): void {
   if (!visibilityListener) {
     visibilityListener = () => {
       if (document.visibilityState !== 'visible') return;
-      const live = eventSource && eventSource.readyState === EventSource.OPEN;
-      if (!live) {
+      if (!isUserStreamOpen()) {
         // Force a fresh reconnect attempt + re-arm the grace timer.
-        stopReconnectTimer();
-        reconnectAttempts = 0;
-        connectNotificationStream(apiBase);
+        reconnectUserStream();
         scheduleOfflineFlip();
         // The stream was down while we were hidden, so anything that
         // fired in the meantime was missed — and if the page was frozen,
@@ -327,71 +308,32 @@ export function connectNotificationStream(apiBase: string): void {
     document.addEventListener('visibilitychange', visibilityListener);
   }
 
-  // SSE streaming — auth via httpOnly cookie (withCredentials sends cookies cross-origin)
-  try {
-    const url = `${apiBase}/api/v1/streaming/user`;
-    eventSource = new EventSource(url, { withCredentials: true });
-
-    eventSource.addEventListener('notification', (event) => {
-      try {
-        const notification: Notification = JSON.parse(event.data);
-        addNotification(notification);
-        // Fire the bell sound. The sound module self-gates on user
-        // preference + audio unlock state, so nothing plays until the
-        // user has interacted with the page and opted in.
-        import('./sound.js').then((m) => m.playNotificationSound(`notification:${notification.id}`));
-      } catch {
-        // Ignore malformed events
-      }
-    });
-
-    eventSource.onopen = () => {
-      reconnectAttempts = 0;
-      markReachable();
-    };
-
-    eventSource.onerror = () => {
-      // Don't flip the banner on the first error — schedule a delayed
-      // flip and let `onopen` of the reconnect cancel it. Only true
-      // outages survive the grace window.
-      scheduleOfflineFlip();
-      closeEventSource();
-      scheduleReconnect(apiBase);
-    };
-  } catch {
-    // EventSource creation failed — silently ignore
-  }
-}
-
-function scheduleReconnect(apiBase: string): void {
-  stopReconnectTimer();
-  // Exponential backoff: 1s, 2s, 4s, 8s, 16s, capped at 30s. Starts
-  // aggressive so brief hiccups recover in ~1s instead of 10.
-  const delay = Math.min(30_000, 1000 * 2 ** reconnectAttempts);
-  reconnectAttempts += 1;
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    connectNotificationStream(apiBase);
-  }, delay);
-}
-
-function stopReconnectTimer(): void {
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = null;
-  }
-}
-
-function closeEventSource(): void {
-  if (eventSource) {
-    eventSource.close();
-    eventSource = null;
-  }
+  stopListening ??= listenToUserStream(apiBase, {
+    events: {
+      notification: (event) => {
+        try {
+          const notification: Notification = JSON.parse(event.data);
+          addNotification(notification);
+          // Fire the bell sound. The sound module self-gates on user
+          // preference + audio unlock state, so nothing plays until the
+          // user has interacted with the page and opted in.
+          import('./sound.js').then((m) => m.playNotificationSound(`notification:${notification.id}`));
+        } catch {
+          // Ignore malformed events
+        }
+      },
+    },
+    onopen: markReachable,
+    // Don't flip the banner on the first error — schedule a delayed
+    // flip and let `onopen` of the reconnect cancel it. Only true
+    // outages survive the grace window.
+    onerror: scheduleOfflineFlip,
+  });
 }
 
 export function disconnectNotificationStream(): void {
-  stopReconnectTimer();
-  closeEventSource();
+  stopListening?.();
+  stopListening = null;
   closeSyncChannel();
   if (offlineGraceTimer) {
     clearTimeout(offlineGraceTimer);
@@ -401,10 +343,6 @@ export function disconnectNotificationStream(): void {
     probeAbort.abort();
     probeAbort = null;
   }
-  if (onlineListener) {
-    window.removeEventListener('online', onlineListener);
-    onlineListener = null;
-  }
   if (offlineEventListener) {
     window.removeEventListener('offline', offlineEventListener);
     offlineEventListener = null;
@@ -413,5 +351,4 @@ export function disconnectNotificationStream(): void {
     document.removeEventListener('visibilitychange', visibilityListener);
     visibilityListener = null;
   }
-  reconnectAttempts = 0;
 }
