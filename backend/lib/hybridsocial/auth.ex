@@ -101,22 +101,10 @@ defmodule Hybridsocial.Auth do
     end
   end
 
-  @otp_attempts 10
-  @otp_attempt_window 900
-
-  @doc """
-  Second login step. The caller must have checked the password already. Attempts
-  are capped per account, since the request rate limit is per IP address.
-  """
+  @doc "Second login step. The caller must have checked the password already."
   def login_with_otp_session(identity_id, code, session_info) do
-    result =
-      if Accounts.count_otp_attempt(identity_id, @otp_attempt_window) > @otp_attempts,
-        do: {:error, :too_many_attempts},
-        else: Accounts.verify_2fa(identity_id, code)
-
-    case result do
+    case Accounts.verify_2fa(identity_id, code) do
       {:ok, user} ->
-        Accounts.clear_otp_attempts(identity_id)
         user = Repo.preload(user, :identity)
         issue_tokens(user, session_info)
 

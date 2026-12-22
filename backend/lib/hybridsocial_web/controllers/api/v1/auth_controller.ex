@@ -462,6 +462,11 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
         |> put_status(:unprocessable_entity)
         |> json(%{error: "2fa.invalid_code"})
 
+      {:error, :too_many_attempts} ->
+        conn
+        |> put_status(:too_many_requests)
+        |> json(%{error: "rate_limit.exceeded"})
+
       {:error, _reason} ->
         conn
         |> put_status(:unprocessable_entity)
@@ -491,6 +496,11 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
         conn
         |> put_status(:unprocessable_entity)
         |> json(%{error: "2fa.invalid_code"})
+
+      {:error, :too_many_attempts} ->
+        conn
+        |> put_status(:too_many_requests)
+        |> json(%{error: "rate_limit.exceeded"})
 
       {:error, _reason} ->
         conn
