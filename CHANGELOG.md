@@ -4,6 +4,31 @@ HybridSocial uses calendar versioning: `YYYY.MM.N`, where `N` counts releases
 within the month from 0. The running build's commit is shown alongside the
 version (site footer, admin service panel, `/api/v1/instance/info`).
 
+## 2026.12.1
+
+Upgrade as usual; there is no database migration.
+
+### Reliability
+- The server keeps running while NATS is away, and reconnects. Before, losing
+  NATS stopped the whole backend (#417).
+- A Valkey or OpenSearch that hangs without answering no longer makes every page
+  or search wait for it.
+
+### Accounts
+- Several accounts stay signed in in one browser, and the account menu switches
+  between them without a password. Logging out ends the current one only (#416).
+
+### Stories
+- Every tile has a dash for each story: in the server's colour until seen, then
+  grey (#415, #416).
+- Video stories show a preview image instead of a first frame that is often
+  black, and your own tile says when you have a story up (#415).
+- Deleting a story by hand deletes its file too. Before, whoever had the link
+  could still open it (#415).
+
+### Email
+- A server whose logo is an SVG gets a PNG of it for its emails by itself.
+
 ## 2026.12.0
 
 ### Before you upgrade

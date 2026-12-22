@@ -3,6 +3,10 @@ defmodule Hybridsocial.Cache do
 
   @pool_size 5
 
+  # It normally answers within a millisecond.
+  @timeout_ms 1_000
+  @skip_ms 5_000
+
   def child_spec(_opts) do
     url = Application.get_env(:hybridsocial, :valkey_url, "redis://localhost:6379")
 
@@ -117,7 +121,10 @@ defmodule Hybridsocial.Cache do
 
   defp command(cmd) do
     idx = :erlang.phash2(self(), @pool_size)
-    Redix.command(:"valkey_#{idx}", cmd)
+
+    Hybridsocial.Outage.guard(:valkey, @skip_ms, fn ->
+      Redix.command(:"valkey_#{idx}", cmd, timeout: @timeout_ms)
+    end)
   rescue
     ArgumentError -> {:error, :not_connected}
   end
