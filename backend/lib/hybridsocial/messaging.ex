@@ -1570,5 +1570,7 @@ defmodule Hybridsocial.Messaging do
       delivery_status: "sent",
       created_at: message.created_at
     })
+
+    Hybridsocial.Notifications.push_direct_message(message)
   end
 end

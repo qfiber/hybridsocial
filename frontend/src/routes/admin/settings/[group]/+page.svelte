@@ -20,6 +20,7 @@
   import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
   import SettingField from '$lib/components/admin/SettingField.svelte';
   import SaveBar from '$lib/components/admin/SaveBar.svelte';
+  import PushTest from '$lib/components/admin/PushTest.svelte';
 
   let groupId = $derived(groupFromSlug(page.params.group ?? ''));
 
@@ -225,6 +226,10 @@
           </SettingsSection>
         {/if}
       {/each}
+
+      {#if groupId === 'integrations'}
+        <PushTest disabled={!group.can_manage} />
+      {/if}
 
       <SaveBar {dirty} {saving} onsave={save} ondiscard={discard} />
     {/if}

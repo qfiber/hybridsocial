@@ -43,6 +43,8 @@ defmodule Hybridsocial.Application do
             Hybridsocial.Federation.InboxWorker,
             # Notifies followers of posts that mention @everyone (#411)
             Hybridsocial.Social.EveryoneMentionWorker,
+            # Sends queued push notifications and retries failed ones
+            Hybridsocial.Push.DeliveryWorker,
             Hybridsocial.Content.ScheduledPostWorker,
             Hybridsocial.Trending.Worker,
             Hybridsocial.Search.IndexWorker,

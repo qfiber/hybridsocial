@@ -377,6 +377,7 @@ no unit tests, only type and a11y checks.
 ## 📚 Docs
 
 - [docs/SPEC.md](docs/SPEC.md): product and architecture spec (partly aspirational; the code wins)
+- [Push relay](push-relay/README.md): only for those who publish their own iPhone app
 - [CLAUDE.md](CLAUDE.md): working notes on architecture and conventions
 - [CHANGELOG.md](CHANGELOG.md)
 

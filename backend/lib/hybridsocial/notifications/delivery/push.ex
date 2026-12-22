@@ -24,6 +24,6 @@ defmodule Hybridsocial.Notifications.Delivery.Push do
   @impl true
   def available? do
     vapid_key = Hybridsocial.Config.get("vapid_public_key")
-    vapid_key != nil and vapid_key != ""
+    vapid_key != nil and vapid_key != "" and Hybridsocial.Push.Delivery.switched_on?()
   end
 end

@@ -5,7 +5,8 @@ defmodule Hybridsocial.Notifications do
   import Ecto.Query
 
   alias Hybridsocial.Accounts.Identity
-  alias Hybridsocial.Repo
+  alias Hybridsocial.Messaging.Participant
+  alias Hybridsocial.{Push, Repo, Social}
   alias Hybridsocial.Notifications.Notification
   alias Hybridsocial.Notifications.Preference
 
@@ -441,23 +442,11 @@ defmodule Hybridsocial.Notifications do
     recipient_id = attrs[:recipient_id] || attrs["recipient_id"]
     type = attrs[:type] || attrs["type"]
 
-    actor = Repo.get(Hybridsocial.Accounts.Identity, actor_id)
-    actor_name = if actor, do: actor.display_name || actor.handle, else: "Someone"
-
-    payload = %{
-      title: push_title(type, actor_name),
-      body: push_body(type),
-      tag: "notification-#{notification.id}",
-      data: %{
-        type: type,
-        # Lets the service worker word the notification in the viewer's own
-        # language (title/body above stay as the English fallback).
-        actor_name: if(actor, do: actor_name),
-        target_type: attrs[:target_type] || attrs["target_type"],
-        target_id: attrs[:target_id] || attrs["target_id"],
-        url: "/notifications"
-      }
-    }
+    actor = Repo.get(Identity, actor_id)
+    target_type = attrs[:target_type] || attrs["target_type"]
+    target_id = attrs[:target_id] || attrs["target_id"]
+    tag = "notification-#{notification.id}"
+    payload = push_payload(type, actor, tag, target_type, target_id)
 
     for channel <- Hybridsocial.Notifications.DeliveryResolver.enabled_channels() do
       channel_atom = channel.channel_name()
@@ -468,6 +457,84 @@ defmodule Hybridsocial.Notifications do
     end
   end
 
+  @doc """
+  Pushes a new message to the others in its conversation. It has no row in
+  `notifications`: the messages page keeps its own unread count. The push never
+  holds the text, only who wrote.
+  """
+  def push_direct_message(%{conversation_id: conversation_id, sender: sender}) do
+    if Push.Delivery.enabled?() do
+      payload =
+        push_payload(
+          "direct_message",
+          sender,
+          "conversation-#{conversation_id}",
+          "conversation",
+          conversation_id
+        )
+
+      from(p in Participant,
+        join: i in assoc(p, :identity),
+        where: p.conversation_id == ^conversation_id and p.identity_id != ^sender.id,
+        where: is_nil(p.left_at) and p.notifications_enabled and i.is_local,
+        select: p.identity_id
+      )
+      |> Repo.all()
+      |> Enum.filter(fn id ->
+        should_notify?(id, "direct_message", :push) and not Social.muted?(id, sender.id) and
+          not Social.blocked?(id, sender.id)
+      end)
+      |> Enum.each(&Push.Delivery.send_to_user(&1, payload))
+    end
+
+    :ok
+  end
+
+  @doc "See `Hybridsocial.Push.Delivery.send_test/2`."
+  def send_test_push(identity_id) do
+    Push.Delivery.send_test(identity_id, %{
+      title: "Test notification",
+      body: "Push notifications work on this device",
+      tag: "test",
+      data: %{type: "test", url: "/notifications"}
+    })
+  end
+
+  defp push_payload(type, actor, tag, target_type, target_id) do
+    name = if actor, do: shorten(actor.display_name || actor.handle), else: "Someone"
+
+    %{
+      title: push_title(type, name),
+      body: push_body(type),
+      tag: tag,
+      data: %{
+        type: type,
+        # Lets the device word the notification in the viewer's own language
+        # (title/body above stay as the English fallback).
+        actor_name: if(actor, do: name),
+        target_type: target_type,
+        target_id: target_id,
+        # A post that was taken down can't be opened.
+        url:
+          if(type == "moderation_takedown",
+            do: "/notifications",
+            else: push_url(target_type, target_id)
+          )
+      }
+    }
+  end
+
+  # Other servers send names of any length, and Apple takes 4 KB in all. In
+  # codepoints, as one visible character can be made of hundreds.
+  defp shorten(name), do: name |> String.codepoints() |> Enum.take(100) |> Enum.join()
+
+  defp push_url("post", id) when is_binary(id), do: "/post/#{id}"
+  defp push_url("conversation", id), do: "/messages/#{id}"
+  defp push_url("group", id) when is_binary(id), do: "/groups/#{id}"
+  defp push_url("page", id) when is_binary(id), do: "/pages/#{id}"
+  defp push_url(_type, _id), do: "/notifications"
+
+  defp push_title("direct_message", actor_name), do: "#{actor_name} sent you a message"
   defp push_title("mention_everyone", actor_name), do: "#{actor_name} mentioned all followers"
 
   defp push_title(type, actor_name) do
@@ -500,6 +567,7 @@ defmodule Hybridsocial.Notifications do
     end
   end
 
+  defp push_body("direct_message"), do: "You have a new message"
   defp push_body("mention_everyone"), do: "Someone you follow mentioned everyone in a post"
 
   defp push_body(type) do
