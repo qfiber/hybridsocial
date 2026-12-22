@@ -5,12 +5,66 @@ defmodule Hybridsocial.Release do
 
   @app :hybridsocial
 
+  @doc "Migrates the database, and gives a new one its default settings."
   def migrate do
     load_app()
 
     for repo <- repos() do
       {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :up, all: true))
+
+      {:ok, new?, _} =
+        Ecto.Migrator.with_repo(repo, &(not &1.exists?(Hybridsocial.Accounts.User)))
+
+      if new?, do: seed()
     end
+  end
+
+  @doc """
+  Creates the account that owns the server, with a random password that it
+  prints. Refuses when there is an owner. Run on the LIVE node:
+
+      bin/hybridsocial rpc 'Hybridsocial.Release.create_owner("alice", "alice@example.com")'
+  """
+  def create_owner(handle, email) do
+    alias Hybridsocial.Accounts
+    alias Hybridsocial.Auth.RBAC
+
+    password = Base.url_encode64(:crypto.strong_rand_bytes(18))
+
+    attrs = %{
+      "handle" => handle,
+      "email" => email,
+      "password" => password,
+      "password_confirmation" => password,
+      "auto_confirm" => true
+    }
+
+    result =
+      Hybridsocial.Repo.transaction(fn ->
+        with false <- RBAC.owner_exists?() && {:error, :owner_already_exists},
+             {:ok, identity} <- Accounts.admin_create_user(attrs),
+             {:ok, _} <- RBAC.setup_owner(identity.id) do
+          identity
+        else
+          {:error, reason} -> Hybridsocial.Repo.rollback(reason)
+        end
+      end)
+
+    case result do
+      {:ok, _identity} ->
+        IO.puts("Handle:   #{handle}\nEmail:    #{email}\nPassword: #{password}")
+
+      {:error, :owner_already_exists} ->
+        IO.puts("This server already has an owner.")
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        for {field, {message, _}} <- changeset.errors, do: IO.puts("ERROR: #{field} #{message}")
+
+      {:error, reason} ->
+        IO.puts("ERROR: #{inspect(reason)}")
+    end
+
+    :ok
   end
 
   def rollback(repo, version) do

@@ -194,8 +194,8 @@ jobs:
   # with live traffic. Publishing here is step 1 of moving deploys off rsync:
   # nothing consumes these tags yet, so this change is inert in production.
   #
-  # Tagged by commit SHA (immutable — what a deploy should pin to) and by
-  # `latest`/`main` for convenience. The repo is public, so the packages are
+  # Tagged by commit SHA (immutable — what a deploy should pin to), `main`, and
+  # for releases their tag and `latest`, which new servers install. The repo is public, so the packages are
   # public too and the host needs no registry credentials to pull.
   docker:
     name: Build & Publish Images
@@ -260,6 +260,7 @@ jobs:
             GIT_SHA=${{ github.sha }}
           tags: |
             ${{ steps.img.outputs.name }}:${{ github.sha }}
-            ${{ steps.img.outputs.name }}:latest
+            ${{ steps.img.outputs.name }}:${{ github.ref_type == 'tag' && github.ref_name || 'main' }}
+            ${{ github.ref_type == 'tag' && format('{0}:latest', steps.img.outputs.name) || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
