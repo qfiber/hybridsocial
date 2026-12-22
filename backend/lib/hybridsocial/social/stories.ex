@@ -376,12 +376,14 @@ defmodule Hybridsocial.Social.Stories do
   end
 
   defp do_hard_delete(%Story{} = story) do
-    story = if story.media, do: story, else: Repo.preload(story, :media)
+    story = Repo.preload(story, :media)
 
     Repo.delete(story)
 
     case story.media do
       %MediaFile{storage_path: path} = media ->
+        if media.thumbnail_path, do: Storage.delete(media.thumbnail_path)
+
         case Storage.delete(path) do
           :ok ->
             :ok
@@ -432,6 +434,7 @@ defmodule Hybridsocial.Social.Stories do
       id: media.id,
       content_type: media.content_type,
       url: Media.media_url(media),
+      preview_url: media.thumbnail_path && Storage.url(media.thumbnail_path),
       width: media.width,
       height: media.height,
       duration: media.duration,
