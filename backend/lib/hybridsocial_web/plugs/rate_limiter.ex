@@ -7,7 +7,7 @@ defmodule HybridsocialWeb.Plugs.RateLimiter do
   Anonymous users: 60 requests/minute (configurable).
 
   Returns 429 Too Many Requests with Retry-After header when exceeded.
-  Falls back to allowing requests if Valkey is unavailable (fail-open).
+  While Valkey is unavailable each node counts by itself (`Cache.increment/2`).
   """
   import Plug.Conn
   import Phoenix.Controller, only: [json: 2]
@@ -122,10 +122,6 @@ defmodule HybridsocialWeb.Plugs.RateLimiter do
         {:error, max(retry_after, 1)}
 
       {:ok, _count} ->
-        :ok
-
-      {:error, _} ->
-        # Fail-open: if Valkey is down, allow the request
         :ok
     end
   end

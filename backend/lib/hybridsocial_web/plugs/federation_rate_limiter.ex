@@ -20,8 +20,7 @@ defmodule HybridsocialWeb.Plugs.FederationRateLimiter do
   the only universally available signal. The much higher limit + isolated
   namespace makes IP-collision in NAT'd peers a non-issue in practice.
 
-  Fail-open if Valkey is unavailable — same posture as the general rate
-  limiter, so a cache outage doesn't break federation.
+  While Valkey is unavailable each node counts by itself (`Cache.increment/2`).
   """
   import Plug.Conn
   import Phoenix.Controller, only: [json: 2]
@@ -79,9 +78,6 @@ defmodule HybridsocialWeb.Plugs.FederationRateLimiter do
         {:error, max(retry_after, 1)}
 
       {:ok, _count} ->
-        :ok
-
-      {:error, _} ->
         :ok
     end
   end
