@@ -61,7 +61,9 @@ defmodule Hybridsocial.Federation.LocalUrl do
   @doc """
   Parses `@handle` and `@handle@domain` tokens from content, returning
   a list of `{handle, domain_or_nil}` tuples. One place so fixes
-  (new TLDs, IDN handling, etc.) apply everywhere.
+  (new TLDs, IDN handling, etc.) apply everywhere. `@everyone` isn't one
+  (`Social.EveryoneMention`); an account that had that handle before it was
+  reserved is still reached as `@everyone@domain`.
   """
   def parse_mentions(nil), do: []
 
@@ -72,6 +74,9 @@ defmodule Hybridsocial.Federation.LocalUrl do
       [_, handle, ""] -> {handle, nil}
       [_, handle] -> {handle, nil}
       [_, handle, domain] -> {handle, domain}
+    end)
+    |> Enum.reject(fn {handle, domain} ->
+      is_nil(domain) and Hybridsocial.Social.EveryoneMention.reserved_handle?(handle)
     end)
   end
 

@@ -25,7 +25,7 @@
   // Types a member can receive (Preference @valid_types minus staff-only
   // report/admin, which are #319).
   const groups = [
-    { titleKey: 'settings.notif_group_people', types: ['follow', 'follow_request', 'mention', 'reply', 'quote'] },
+    { titleKey: 'settings.notif_group_people', types: ['follow', 'follow_request', 'mention', 'mention_everyone', 'reply', 'quote'] },
     { titleKey: 'settings.notif_group_engagement', types: ['reaction', 'boost', 'poll_ended'] },
     { titleKey: 'settings.notif_group_communities', types: ['group_invite', 'group_application', 'page_invite'] },
   ];

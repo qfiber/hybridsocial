@@ -37,6 +37,9 @@ defmodule HybridsocialWeb.Api.V1.ScheduledStatusController do
       {:error, :trust_dm_not_allowed} ->
         conn |> put_status(:forbidden) |> json(%{error: "trust.dm_not_allowed"})
 
+      {:error, :trust_everyone_not_allowed} ->
+        conn |> put_status(:forbidden) |> json(%{error: "trust.everyone_not_allowed"})
+
       {:error, %Ecto.Changeset{} = changeset} ->
         conn
         |> put_status(:unprocessable_entity)

@@ -766,6 +766,7 @@ defmodule HybridsocialWeb.Serializers.PostSerializer do
 
     Regex.scan(mention_regex, html)
     |> Enum.map(fn [_, acct] -> %{acct: acct} end)
+    |> Enum.reject(&Hybridsocial.Social.EveryoneMention.reserved_handle?(&1.acct))
     |> Enum.uniq_by(& &1.acct)
   end
 

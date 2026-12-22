@@ -4,7 +4,7 @@ import type { Notification } from '$lib/api/types.js';
 // except follow requests, which have their own card above the list.
 export const SEGMENTS = {
   all: undefined,
-  mentions: ['mention', 'reply', 'quote'],
+  mentions: ['mention', 'mention_everyone', 'reply', 'quote'],
   activity: ['reaction', 'favourite', 'boost', 'follow', 'poll', 'poll_ended', 'update'],
   updates: [
     'moderation_takedown',

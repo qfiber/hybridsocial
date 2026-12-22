@@ -295,6 +295,7 @@ export interface Notification {
   id: string;
   type:
     | 'mention'
+    | 'mention_everyone'
     | 'reply'
     | 'quote'
     | 'boost'

@@ -4,6 +4,7 @@ defmodule Hybridsocial.Instance do
   alias Hybridsocial.Repo
   alias Hybridsocial.Config
   alias Hybridsocial.Cache
+  alias Hybridsocial.Social.EveryoneMention
 
   @doc """
   The release version (CalVer `YYYY.MM.N`), read from mix.exs via the
@@ -124,7 +125,12 @@ defmodule Hybridsocial.Instance do
         },
         # Tells clients that posts and messages can safely be sent again with
         # the same Idempotency-Key, for this many seconds.
-        idempotency_keys: %{max_age: Hybridsocial.Idempotency.max_age_seconds()}
+        idempotency_keys: %{max_age: Hybridsocial.Idempotency.max_age_seconds()},
+        # Whether `@everyone` / `@الكل` notifies the author's followers.
+        everyone_mention: %{
+          enabled: EveryoneMention.enabled?(),
+          max_per_day: EveryoneMention.per_day()
+        }
       },
       contact_account: contact_account(),
       rules: rules(),

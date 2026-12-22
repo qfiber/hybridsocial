@@ -475,6 +475,11 @@ defmodule Hybridsocial.Accounts.Identity do
     |> validate_format(:handle, ~r/^[a-zA-Z0-9_]+$/,
       message: "only letters, numbers, and underscores allowed"
     )
+    |> validate_change(:handle, fn :handle, handle ->
+      if Hybridsocial.Social.EveryoneMention.reserved_handle?(handle),
+        do: [handle: "is reserved"],
+        else: []
+    end)
   end
 
   defp generate_ap_urls(changeset) do

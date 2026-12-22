@@ -838,7 +838,7 @@ ol {
 }
 
 /* --- Mention & Hashtag Links (rendered from post content_html) --- */
-a.mention,
+.mention,
 a.hashtag {
   color: var(--color-primary);
   font-weight: 500;

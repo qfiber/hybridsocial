@@ -775,7 +775,8 @@ defmodule Hybridsocial.Accounts do
     # Check 3: Short handle requires premium purchase
     short_handle_blocked = short_handle_restricted?(normalized)
 
-    history_reserved or blocklist_reserved or short_handle_blocked
+    history_reserved or blocklist_reserved or short_handle_blocked or
+      Hybridsocial.Social.EveryoneMention.reserved_handle?(handle)
   end
 
   @doc "Check if a short handle requires premium purchase."

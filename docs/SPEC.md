@@ -513,7 +513,7 @@ notifications
   id              UUID PRIMARY KEY
   recipient_id    UUID REFERENCES identities
   actor_id        UUID REFERENCES identities    -- who caused it
-  type            ENUM (follow, follow_request, reaction, boost, quote, reply, mention, poll_ended, group_invite, group_application, report, admin)
+  type            ENUM (follow, follow_request, reaction, boost, quote, reply, mention, mention_everyone, poll_ended, group_invite, group_application, report, admin)
   target_type     VARCHAR                       -- "post", "group", "conversation"
   target_id       UUID
   read            BOOLEAN DEFAULT false
@@ -1536,7 +1536,7 @@ Computed by background workers, cached in Valkey.
 
 ### 14.1 Types
 
-follow, follow_request, reaction, boost, quote, reply, mention, poll_ended, group_invite, group_application, report (mod), admin
+follow, follow_request, reaction, boost, quote, reply, mention, mention_everyone, poll_ended, group_invite, group_application, report (mod), admin
 
 ### 14.2 Delivery Channels
 

@@ -14,7 +14,12 @@ defmodule HybridsocialWeb.Api.V1.StatusController do
   # of favourites; a client that only knows about stars gets the plain one.
   @favourite_reaction "like"
 
-  @trust_errors [:trust_links_not_allowed, :trust_dm_not_allowed]
+  @trust_errors [
+    :trust_links_not_allowed,
+    :trust_dm_not_allowed,
+    :trust_everyone_not_allowed,
+    :trust_everyone_limit_reached
+  ]
 
   plug HybridsocialWeb.Plugs.Idempotency when action == :create
 
@@ -884,6 +889,12 @@ defmodule HybridsocialWeb.Api.V1.StatusController do
 
   defp refuse_trust(conn, :trust_dm_not_allowed),
     do: conn |> put_status(:forbidden) |> json(%{error: "trust.dm_not_allowed"})
+
+  defp refuse_trust(conn, :trust_everyone_not_allowed),
+    do: conn |> put_status(:forbidden) |> json(%{error: "trust.everyone_not_allowed"})
+
+  defp refuse_trust(conn, :trust_everyone_limit_reached),
+    do: conn |> put_status(:forbidden) |> json(%{error: "trust.everyone_limit_reached"})
 
   defp validate_tier_limits(params, limits) do
     media_ids = params["media_ids"] || []
