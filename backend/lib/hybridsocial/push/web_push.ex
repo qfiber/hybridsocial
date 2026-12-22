@@ -11,8 +11,12 @@ defmodule Hybridsocial.Push.WebPush do
   - `payload` - the string body to encrypt and send
   - `subscription` - map with `:endpoint` and `:keys` (`:p256dh`, `:auth`)
   - `vapid` - map with `:subject`, `:public_key`, `:private_key` (all URL-safe base64)
+  - `urgency` - `"high"` wakes a sleeping phone, `"normal"` may wait
+
+  No `Topic` header: messages with the same topic replace each other while the
+  device is offline.
   """
-  def send_web_push(payload, subscription, vapid) do
+  def send_web_push(payload, subscription, vapid, urgency \\ "normal") do
     with {:ok, encrypted_body, content_encoding_headers} <-
            encrypt(payload, subscription.keys.p256dh, subscription.keys.auth),
          {:ok, vapid_headers} <- vapid_headers(subscription.endpoint, vapid) do
@@ -20,11 +24,15 @@ defmodule Hybridsocial.Push.WebPush do
         Map.merge(content_encoding_headers, vapid_headers)
         |> Map.put("Content-Type", "application/octet-stream")
         |> Map.put("TTL", "86400")
+        |> Map.put("Urgency", urgency)
         |> Map.to_list()
 
-      Hybridsocial.HTTP.post(subscription.endpoint, encrypted_body, headers,
-        recv_timeout: 15_000,
-        external: true
+      Hybridsocial.HTTP.post(
+        subscription.endpoint,
+        encrypted_body,
+        headers,
+        [recv_timeout: 15_000, external: true] ++
+          Application.get_env(:hybridsocial, :push_req_options, [])
       )
     end
   end
@@ -33,7 +41,7 @@ defmodule Hybridsocial.Push.WebPush do
 
   defp vapid_headers(endpoint, vapid) do
     uri = URI.parse(endpoint)
-    audience = "#{uri.scheme}://#{uri.host}"
+    audience = URI.to_string(%URI{scheme: uri.scheme, host: uri.host, port: uri.port})
 
     now = System.system_time(:second)
 
@@ -54,9 +62,7 @@ defmodule Hybridsocial.Push.WebPush do
     {_, token} = JOSE.JWT.sign(jwk, %{"alg" => "ES256"}, claims) |> JOSE.JWS.compact()
 
     headers = %{
-      "Authorization" => "vapid t=#{token}, k=#{vapid.public_key}",
-      "Urgency" => "normal",
-      "Topic" => "notification"
+      "Authorization" => "vapid t=#{token}, k=#{vapid.public_key}"
     }
 
     {:ok, headers}

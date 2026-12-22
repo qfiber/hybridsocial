@@ -707,6 +707,20 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
   def send_test_email(conn, _),
     do: conn |> put_status(:bad_request) |> json(%{error: "email.to_required"})
 
+  @doc "Pushes a test notification to the caller's own devices."
+  def send_test_push(conn, _params) do
+    with :ok <- require_permission(conn, "settings.manage") do
+      if Hybridsocial.Push.Delivery.enabled?(),
+        do:
+          json(conn, %{
+            devices: Hybridsocial.Notifications.send_test_push(conn.assigns.current_identity.id)
+          }),
+        else: conn |> put_status(:unprocessable_entity) |> json(%{error: "push.disabled"})
+    else
+      {:error, perm} -> deny(conn, perm)
+    end
+  end
+
   defp mask_secret(nil), do: ""
   defp mask_secret(""), do: ""
 

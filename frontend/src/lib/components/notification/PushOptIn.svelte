@@ -3,6 +3,7 @@
   import Button from '$lib/components/ui/Button.svelte';
   import { addToast } from '$lib/stores/toast.js';
   import { t } from '$lib/stores/i18n.js';
+  import { getInstanceDetails } from '$lib/api/instance.js';
   import {
     enablePush,
     isPushSubscribed,
@@ -26,8 +27,11 @@
   let busy = $state(false);
   let dismissed = $state(true);
   let ready = $state(false);
+  let serverOff = $state(false);
 
   onMount(async () => {
+    // Unknown counts as on: the server refuses the subscription if it isn't.
+    serverOff = await getInstanceDetails().then((d) => d.push_enabled === false, () => false);
     pushStatus = pushState();
     subscribed = await isPushSubscribed();
     try {
@@ -72,7 +76,7 @@
     }
   }
 
-  let showBanner = $derived(ready && !dismissed && pushStatus === 'default');
+  let showBanner = $derived(ready && !serverOff && !dismissed && pushStatus === 'default');
 </script>
 
 {#if variant === 'banner'}
@@ -91,7 +95,9 @@
     <h2 id="push-settings-title" class="push-settings-title">{$t('push.device_title')}</h2>
     <p class="push-settings-hint">{$t('push.device_hint')}</p>
 
-    {#if pushStatus === 'unsupported'}
+    {#if serverOff}
+      <p class="push-settings-note">{$t('push.server_off')}</p>
+    {:else if pushStatus === 'unsupported'}
       <p class="push-settings-note">{$t('push.unsupported')}</p>
     {:else if pushStatus === 'ios-install'}
       <p class="push-settings-note">{$t('push.ios_install')}</p>

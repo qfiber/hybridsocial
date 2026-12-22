@@ -183,11 +183,13 @@ defmodule Hybridsocial.Federation.HTTPSignature do
     end
   end
 
-  # RFC 7231 IMF-fixdate format: "Sun, 06 Nov 1994 08:49:37 GMT".
-  # The `Calendar.strftime` we use to SIGN matches this exactly. We
-  # also accept ISO-8601 as a fallback in case a peer signs with that
-  # format (some implementations do).
-  defp parse_http_date(str) do
+  @doc """
+  RFC 7231 IMF-fixdate format: "Sun, 06 Nov 1994 08:49:37 GMT".
+  The `Calendar.strftime` we use to SIGN matches this exactly. We
+  also accept ISO-8601 as a fallback in case a peer signs with that
+  format (some implementations do).
+  """
+  def parse_http_date(str) do
     case DateTime.from_iso8601(str) do
       {:ok, dt, _} -> {:ok, dt}
       _ -> parse_imf_fixdate(str)

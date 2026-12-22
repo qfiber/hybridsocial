@@ -50,6 +50,7 @@ defmodule HybridsocialWeb.Api.V1.InstanceController do
       translation_enabled: Hybridsocial.Content.Translation.enabled?(),
       # Whether the composer offers @everyone.
       everyone_mention_enabled: Hybridsocial.Social.EveryoneMention.enabled?(),
+      push_enabled: Hybridsocial.Push.Delivery.enabled?(),
       # Whether to offer the notification digest setting; the worker also
       # checks it, so a stale client can't get digests sent.
       notification_digest_enabled: Hybridsocial.Notifications.DigestWorker.enabled?()

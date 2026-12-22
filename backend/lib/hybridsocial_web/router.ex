@@ -860,6 +860,7 @@ defmodule HybridsocialWeb.Router do
     get "/email", AdminController, :get_email_config
     put "/email", AdminController, :update_email_config
     post "/email/test", AdminController, :send_test_email
+    post "/push/test", AdminController, :send_test_push
 
     # Post translation backend (LibreTranslate / DeepL)
     get "/translation", AdminController, :get_translation_config

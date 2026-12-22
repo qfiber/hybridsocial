@@ -131,7 +131,7 @@ HybridSocial is a decentralized social networking platform that uses ActivityPub
 | WAF | Coraza + Caddy | ModSecurity successor, Go, actively maintained, auto TLS |
 | Email | Swoosh | Elixir-native, adapters for SMTP + Resend |
 | E2EE (future) | Olm/Megolm | Apache 2.0, proven in Matrix, good for group DMs |
-| Push Notifications | FCM (Android) + APNs (iOS) | Platform standard |
+| Push Notifications | Web Push (VAPID) to browsers, FCM and UnifiedPush; APNs through `push-relay/` | One encrypted format, no Firebase project |
 | Translations | Weblate | Open source, self-hostable, community contribution workflow |
 | CI/CD | GitHub Actions | Standard, free for open source |
 | Deployment | Docker Compose | Single server MVP, cluster-ready |
@@ -513,7 +513,7 @@ notifications
   id              UUID PRIMARY KEY
   recipient_id    UUID REFERENCES identities
   actor_id        UUID REFERENCES identities    -- who caused it
-  type            ENUM (follow, follow_request, reaction, boost, quote, reply, mention, mention_everyone, poll_ended, group_invite, group_application, report, admin)
+  type            ENUM (follow, follow_request, reaction, boost, quote, reply, mention, mention_everyone, direct_message (push only), poll_ended, group_invite, group_application, report, admin)
   target_type     VARCHAR                       -- "post", "group", "conversation"
   target_id       UUID
   read            BOOLEAN DEFAULT false
@@ -1536,12 +1536,18 @@ Computed by background workers, cached in Valkey.
 
 ### 14.1 Types
 
-follow, follow_request, reaction, boost, quote, reply, mention, mention_everyone, poll_ended, group_invite, group_application, report (mod), admin
+follow, follow_request, reaction, boost, quote, reply, mention, mention_everyone, direct_message (push only), poll_ended, group_invite, group_application, report (mod), admin
 
 ### 14.2 Delivery Channels
 
 - **In-app**: SSE stream (`/api/v1/streaming/user`). Stored in `notifications` table.
-- **Push**: FCM (Android) + APNs (iOS). Sent via background worker.
+- **Push**: Web Push (RFC 8291, VAPID) to every subscription in `push_subscriptions`. Queued in
+  `push_deliveries`, at most 20 at once per node, tried 6 times over about 5 hours (longer if the
+  service's `Retry-After` says so). 404/410 removes the subscription. `direct_message` and
+  `mention` are sent with high urgency. Google (UnifiedPush's embedded FCM distributor) and other
+  UnifiedPush distributors take it directly; iOS apps use the address of a relay
+  (`push-relay/README.md`). `push_enabled` turns it off, and `configuration.push` in
+  `/api/v1/instance` tells apps.
 - **Email**: Via Swoosh. Configurable frequency: immediate, hourly digest, daily digest, never.
 
 ### 14.3 Preferences

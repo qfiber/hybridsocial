@@ -70,6 +70,7 @@ defmodule Hybridsocial.Instance do
     image_limit = Config.get("max_image_size_mb", 10) * 1_048_576
     video_limit = Config.get("max_video_size_mb", 100) * 1_048_576
     reg_mode = Config.get("registration_mode", "open")
+    push_enabled = Hybridsocial.Push.Delivery.enabled?()
 
     %{
       # === Standard instance fields (Fediverse-compatible) ===
@@ -130,6 +131,12 @@ defmodule Hybridsocial.Instance do
         everyone_mention: %{
           enabled: EveryoneMention.enabled?(),
           max_per_day: EveryoneMention.per_day()
+        },
+        # All three take the same Web Push subscription. APNs needs the
+        # address of a relay (push-relay/) as its endpoint.
+        push: %{
+          enabled: push_enabled,
+          services: if(push_enabled, do: ~w(unifiedpush fcm apns), else: [])
         }
       },
       contact_account: contact_account(),
@@ -186,7 +193,7 @@ defmodule Hybridsocial.Instance do
         stats: %{
           mau: active_users_count(30)
         },
-        vapid_public_key: Hybridsocial.Push.Vapid.public_key()
+        vapid_public_key: if(push_enabled, do: Hybridsocial.Push.Vapid.public_key())
       },
       apps: %{
         ios: Config.get("app_ios_url", ""),
