@@ -22,7 +22,8 @@ defmodule Hybridsocial.Nats do
 
   @doc "Whether NATS is connected and available."
   def connected? do
-    case GenServer.call(__MODULE__, :status) do
+    # Busy connecting counts as not connected: a request mustn't wait for it.
+    case GenServer.call(__MODULE__, :status, 1_000) do
       :connected -> true
       _ -> false
     end
@@ -46,6 +47,9 @@ defmodule Hybridsocial.Nats do
     else
       {:error, :not_connected}
     end
+  catch
+    # The connection broke just now.
+    :exit, _ -> {:error, :not_connected}
   end
 
   @doc "Subscribe to a NATS subject. Messages sent as {:msg, %{topic: ..., body: ...}} to caller."
@@ -55,12 +59,17 @@ defmodule Hybridsocial.Nats do
     else
       {:error, :not_connected}
     end
+  catch
+    :exit, _ -> {:error, :not_connected}
   end
 
   # ---- Server Callbacks ----
 
   @impl true
   def init(_opts) do
+    # The connection is linked. Without this, NATS being away would crash this
+    # process again and again, until the supervisor stops the whole server.
+    Process.flag(:trap_exit, true)
     # Start connection attempt asynchronously
     send(self(), :connect)
     {:ok, %{status: :disconnected, pid: nil}}

@@ -14,18 +14,25 @@ defmodule Hybridsocial.Streaming.NatsBridge do
   end
 
   @impl true
-  def init(_opts) do
-    Process.send_after(self(), :subscribe, 5_000)
-    {:ok, nil}
+  def init(opts) do
+    retry = Keyword.get(opts, :retry, 5_000)
+    Process.send_after(self(), :subscribe, retry)
+    {:ok, %{retry: retry}}
   end
 
   @impl true
   def handle_info(:subscribe, state) do
     case Hybridsocial.Nats.subscribe(Streaming.nats_subject()) do
-      {:ok, _sid} -> :ok
-      {:error, _reason} -> Process.send_after(self(), :subscribe, 5_000)
+      # The subscription ends with the connection.
+      {:ok, _sid} -> Process.monitor(Hybridsocial.Nats.connection())
+      {:error, _reason} -> Process.send_after(self(), :subscribe, state.retry)
     end
 
+    {:noreply, state}
+  end
+
+  def handle_info({:DOWN, _ref, :process, _connection, _reason}, state) do
+    Process.send_after(self(), :subscribe, state.retry)
     {:noreply, state}
   end
 
