@@ -2,6 +2,7 @@ defmodule Hybridsocial.Cache do
   @moduledoc "Valkey-backed cache with automatic JSON serialization."
 
   @pool_size 5
+  @local_counts :hybridsocial_local_counts
 
   # It normally answers within a millisecond.
   @timeout_ms 1_000
@@ -10,13 +11,19 @@ defmodule Hybridsocial.Cache do
   def child_spec(_opts) do
     url = Application.get_env(:hybridsocial, :valkey_url, "redis://localhost:6379")
 
-    children =
+    connections =
       for i <- 0..(@pool_size - 1) do
         Supervisor.child_spec(
           {Redix, {url, [name: :"valkey_#{i}"]}},
           id: {Redix, i}
         )
       end
+
+    # Only there to own the table.
+    local_counts =
+      {Agent, fn -> :ets.new(@local_counts, [:named_table, :public, write_concurrency: true]) end}
+
+    children = [local_counts | connections]
 
     %{
       id: __MODULE__,
@@ -94,15 +101,32 @@ defmodule Hybridsocial.Cache do
     command(["EVAL", script, "1", lock, token])
   end
 
+  @doc """
+  Counts up and returns `{:ok, count}`. While Valkey is away this node counts by
+  itself, so that the request limits still hold.
+  """
   def increment(key, ttl_seconds \\ 60) do
     case command(["INCR", prefix(key)]) do
       {:ok, count} ->
         if count == 1, do: command(["EXPIRE", prefix(key), to_string(ttl_seconds)])
         {:ok, count}
 
-      error ->
-        error
+      {:error, _} ->
+        {:ok, count_locally(key, ttl_seconds)}
     end
+  end
+
+  # shortcut: each node counts for itself, so with several nodes a limit is that
+  # many times higher during an outage; share the counts in Postgres if it matters.
+  defp count_locally(key, ttl_seconds) do
+    now = System.monotonic_time(:second)
+    forget_expired(key, now)
+    if :rand.uniform(1_000) == 1, do: forget_expired(:_, now)
+    :ets.update_counter(@local_counts, key, {2, 1}, {key, 0, now + ttl_seconds})
+  end
+
+  defp forget_expired(key, now) do
+    :ets.select_delete(@local_counts, [{{key, :_, :"$1"}, [{:"=<", :"$1", now}], [true]}])
   end
 
   def exists?(key) do

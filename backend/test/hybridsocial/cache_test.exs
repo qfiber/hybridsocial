@@ -64,6 +64,30 @@ defmodule Hybridsocial.CacheTest do
     end
   end
 
+  describe "increment/2 while Valkey is away" do
+    setup do
+      # Looks like a timeout a moment ago, so that Valkey is skipped.
+      ExUnit.CaptureLog.capture_log(fn ->
+        Hybridsocial.Outage.guard(:valkey, 60_000, fn -> {:error, %{reason: :timeout}} end)
+      end)
+
+      on_exit(fn -> :persistent_term.erase({Hybridsocial.Outage, :valkey}) end)
+    end
+
+    test "counts on its own, per key and until the TTL" do
+      key = "test:away:#{System.unique_integer()}"
+      Cache.set(key, "not stored")
+      assert Cache.get(key) == nil
+
+      assert {:ok, 1} = Cache.increment(key, 1)
+      assert {:ok, 2} = Cache.increment(key, 1)
+      assert {:ok, 1} = Cache.increment(key <> ":other", 1)
+
+      Process.sleep(1_100)
+      assert {:ok, 1} = Cache.increment(key, 1)
+    end
+  end
+
   describe "exists?/1" do
     test "returns false for missing key" do
       refute Cache.exists?("test:missing")

@@ -1,5 +1,6 @@
 defmodule HybridsocialWeb.Api.V1.StatusControllerTest do
-  use HybridsocialWeb.ConnCase, async: true
+  # Not async: the posting limit tests turn request limits on for everyone.
+  use HybridsocialWeb.ConnCase, async: false
 
   import Ecto.Query, only: [from: 2]
 
