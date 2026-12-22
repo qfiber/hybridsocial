@@ -29,7 +29,7 @@
 </p>
 
 > [!NOTE]
-> Version `2026.11.0` (CalVer, see the [changelog](CHANGELOG.md)). In active development, so expect
+> Version `2026.12.0` (CalVer, see the [changelog](CHANGELOG.md)). In active development, so expect
 > breaking changes between releases. The web app is the only client; a mobile app is planned.
 
 ## 🚀 Install

@@ -4,6 +4,62 @@ HybridSocial uses calendar versioning: `YYYY.MM.N`, where `N` counts releases
 within the month from 0. The running build's commit is shown alongside the
 version (site footer, admin service panel, `/api/v1/instance/info`).
 
+## 2026.12.0
+
+### Before you upgrade
+- `docker compose pull && docker compose up -d` after `git pull`, as before; the
+  database is migrated on the way. Back it up first.
+- The `latest` images are now the newest release instead of the newest commit.
+  `IMAGE_TAG` also takes a release, such as `v2026.12.0`.
+- On Debian and Ubuntu, set `SSH_LOG=/var/log/auth.log` in `.env` (`/dev/null` if
+  there is no such file), so that CrowdSec sees password guessing over SSH.
+- `MAIL_FROM` now works. It is the sender while the admin panel names none.
+
+### Installing
+- `sudo ./install.sh` asks a few questions, starts everything and creates the
+  owner's account (#414).
+- New servers get their default settings by themselves, and the owner no longer
+  has to be promoted by hand (#414).
+
+### Notifications
+- Push for phones: Google and UnifiedPush directly, and Apple through the new
+  relay in `push-relay/`. Pushes are queued and retried, and no longer replace
+  each other while a phone is offline. Direct messages are pushed, without their
+  text (#396).
+- `@everyone` and `@الكل` notify all of an account's local followers, once a day
+  unless the server changes it (#411).
+- A grouped notification center (#339), and an optional daily or weekly email of
+  what is unread (#318).
+
+### Features
+- A "Shared" tab on Explore for posts that local members boosted (#342), and
+  Boosts and Replies tabs on profiles.
+- Voice messages show their waveform and have a player; direct messages can be
+  marked unread (#299).
+- Comments open in a sheet next to the post. Replies can be nested or flat
+  (#316), and feeds compact (#315).
+- Redesigned settings, saved as you change them, with search.
+- Redesigned admin panel: search, changed settings, an editor for every setting,
+  permissions per group.
+- Much more of the site is translated to Arabic.
+
+### Security
+- Two rounds of fixes to sign-in, roles, suspensions, visibility, uploads,
+  outgoing requests and federation. Every server should upgrade.
+
+### Federation
+- Incoming activities are queued, so a restart loses none.
+- CrowdSec no longer bans other servers for refused deliveries, nor Mastodon apps
+  for loading images.
+- Boosts federate, and long activity ids are stored.
+
+### Performance
+- Faster timelines, profiles, Streams, busy hashtags and long threads, with
+  matching database indexes.
+- Pages load less: smaller fonts, dialogs and admin tools on demand, one live
+  connection per tab.
+- Uploads are handled from disk instead of memory (#404).
+
 ## 2026.11.0
 
 First versioned release. Before this, every build reported the `mix new`
