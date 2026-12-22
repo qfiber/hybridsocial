@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '$lib/stores/i18n.js';
   import { onMount } from 'svelte';
-  import { listStoryFeed, type StoryGroup, type StoryMedia } from '$lib/api/stories.js';
+  import { listStoryFeed, type Story, type StoryGroup, type StoryMedia } from '$lib/api/stories.js';
   import { currentUser } from '$lib/stores/auth.js';
 
   let groups: StoryGroup[] = $state([]);
@@ -83,7 +83,7 @@
             type="button"
             class="tile-button"
             onclick={handleSelfTileClick}
-            aria-label={selfGroup ? 'View your story' : 'Add to your story'}
+            aria-label={selfGroup ? $t('stories.view_yours', { count: selfGroup.stories.length }) : $t('stories.create')}
           >
             <div class="self-cover">
               {@render coverMedia(
@@ -94,8 +94,9 @@
                 me.display_name || me.handle || '?'
               )}
             </div>
+            {#if selfGroup}{@render dashes(selfGroup.stories)}{/if}
             <div class="self-footer">
-              <span class="self-label">{$t('stories.create')}</span>
+              <span class="self-label">{selfGroup ? $t('stories.yours') : $t('stories.create')}</span>
             </div>
             <span
               class="self-plus"
@@ -111,6 +112,7 @@
           <button
             type="button"
             class="self-plus-target"
+            class:self-plus-only={selfGroup}
             onclick={(e) => { e.stopPropagation(); openComposer(); }}
             aria-label={$t('stories.add')}
           ></button>
@@ -125,12 +127,13 @@
             type="button"
             class="tile-button"
             onclick={() => openViewer(group.identity.id)}
-            aria-label={`View ${name}'s story`}
+            aria-label={$t('stories.view', { name, count: group.stories.length })}
           >
             <div class="tile-cover">
               {@render coverMedia(cover, null, name)}
               <div class="tile-shade" aria-hidden="true"></div>
             </div>
+            {@render dashes(group.stories)}
             <span
               class="tile-avatar"
               class:tile-avatar-unviewed={!group.all_viewed}
@@ -152,15 +155,24 @@
   </div>
 {/if}
 
+{#snippet dashes(stories: Story[])}
+  <span class="dashes" aria-hidden="true">
+    {#each stories as story (story.id)}
+      <span class="dash" class:dash-viewed={story.viewed}></span>
+    {/each}
+  </span>
+{/snippet}
+
 {#snippet coverMedia(media: StoryMedia | null, fallbackAvatarUrl: string | null | undefined, fallbackInitial: string)}
   {#if media && media.content_type.startsWith('image/')}
     <img class="cover-img" src={media.url} alt="" loading="lazy" decoding="async" />
+  {:else if media?.preview_url}
+    <img class="cover-img" src={media.preview_url} alt="" loading="lazy" decoding="async" />
   {:else if media && media.content_type.startsWith('video/')}
-    <!-- preload=metadata is enough to render the first frame as the
-         poster. The carousel never plays so we don't need the body. -->
+    <!-- No poster: show the frame at 1s, as the first one is often black. -->
     <video
       class="cover-img"
-      src={media.url}
+      src={`${media.url}#t=1`}
       preload="metadata"
       muted
       playsinline
@@ -283,9 +295,29 @@
     pointer-events: none;
   }
 
+  /* One dash per story, faded once seen. */
+  .dashes {
+    position: absolute;
+    top: 6px;
+    inset-inline: 8px;
+    display: flex;
+    gap: 2px;
+    pointer-events: none;
+  }
+
+  .dash {
+    flex: 1 1 0;
+    height: 3px;
+    border-radius: 2px;
+    background: #fff;
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+  }
+
+  .dash-viewed { opacity: 0.5; }
+
   .tile-avatar {
     position: absolute;
-    top: 8px;
+    top: 17px;
     inset-inline-start: 8px;
     width: 36px;
     height: 36px;
@@ -416,6 +448,15 @@
     border: none;
     padding: 0;
     cursor: pointer;
+  }
+
+  /* With a story to view, only the chip itself adds another. */
+  .self-plus-only {
+    inset: 70% auto auto 50%;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
   }
 
   /* Phones: shrink tiles a touch so 4 fit comfortably across a

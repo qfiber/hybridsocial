@@ -71,6 +71,33 @@ defmodule Hybridsocial.Social.StoriesTest do
       assert story_map.viewed == false
     end
 
+    test "gives a video's poster, and removes it with the story", %{
+      author: author,
+      media: media
+    } do
+      tmp = Path.join(System.tmp_dir!(), "poster_#{:erlang.unique_integer([:positive])}.jpg")
+      File.write!(tmp, @jpeg_bytes)
+      on_exit(fn -> File.rm(tmp) end)
+
+      {:ok, poster} =
+        Storage.store(
+          %Plug.Upload{path: tmp, content_type: "image/jpeg", filename: "p.jpg"},
+          author.id
+        )
+
+      media |> Ecto.Changeset.change(thumbnail_path: poster) |> Repo.update!()
+
+      {:ok, story} =
+        Stories.create_story(author.id, %{"media_id" => media.id, "duration_hours" => 24})
+
+      assert [%{stories: [%{media: %{preview_url: url}}]}] = Stories.feed_for_viewer(author.id)
+      assert url == Storage.url(poster)
+
+      {:ok, _} = Stories.delete_story(story.id, author.id)
+      assert Storage.exists?(poster) == {:ok, false}
+      assert Storage.exists?(media.storage_path) == {:ok, false}
+    end
+
     test "puts the viewer's own stories first", %{author: author, media: media} do
       {:ok, _} =
         Stories.create_story(author.id, %{"media_id" => media.id, "duration_hours" => 24})

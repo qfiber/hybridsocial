@@ -7,6 +7,7 @@ export interface StoryMedia {
   id: string;
   content_type: string;
   url: string;
+  preview_url: string | null;
   width: number | null;
   height: number | null;
   duration: number | null;
