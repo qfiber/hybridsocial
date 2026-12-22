@@ -319,6 +319,7 @@
       </p>
       <ul>
         <li><code>mention</code> — someone @-mentioned the bot</li>
+        <li><code>mention_everyone</code> — someone the bot follows wrote @everyone</li>
         <li><code>reply</code> — someone replied to one of the bot's posts</li>
         <li><code>reaction</code> — someone reacted to a post</li>
         <li><code>boost</code> — someone boosted a post</li>

@@ -18,9 +18,10 @@ defmodule Hybridsocial.Accounts.Trust do
 
   ## Gates
 
-  A level 0 account can't post links (`trust_gate_links`) or start a DM with
-  someone who doesn't follow it (`trust_gate_dms`). Both settings default on.
-  Level 1 lifts both, so a real user is clear after a day and a first post.
+  A level 0 account can't post links (`trust_gate_links`), start a DM with
+  someone who doesn't follow it (`trust_gate_dms`) or notify all its followers
+  with `@everyone` (`trust_gate_everyone`). All settings default on.
+  Level 1 lifts them, so a real user is clear after a day and a first post.
   The gates never apply to staff, to an account on a paid tier, or to remote
   accounts. A subaccount (page, bot, group) is judged by its owner.
 
@@ -107,7 +108,8 @@ defmodule Hybridsocial.Accounts.Trust do
 
     %{
       link_posting: not (restricted and gate_enabled?("trust_gate_links")),
-      dm_non_followers: not (restricted and gate_enabled?("trust_gate_dms"))
+      dm_non_followers: not (restricted and gate_enabled?("trust_gate_dms")),
+      everyone_mention: not (restricted and gate_enabled?("trust_gate_everyone"))
     }
   end
 
@@ -139,6 +141,13 @@ defmodule Hybridsocial.Accounts.Trust do
     else
       :ok
     end
+  end
+
+  @doc "`:ok`, or `{:error, :trust_everyone_not_allowed}` for a gated account."
+  def check_everyone(identity) do
+    if gate_enabled?("trust_gate_everyone") and gated?(identity),
+      do: {:error, :trust_everyone_not_allowed},
+      else: :ok
   end
 
   @doc "Whether any of `texts` contains a link."

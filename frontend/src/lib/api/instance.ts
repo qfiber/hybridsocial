@@ -11,6 +11,7 @@ export interface InstanceDetails {
   source_url?: string;
   build?: { sha?: string; date?: string };
   translation_enabled?: boolean;
+  everyone_mention_enabled?: boolean;
 }
 
 let details: Promise<InstanceDetails> | null = null;

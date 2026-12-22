@@ -4,7 +4,7 @@ defmodule Hybridsocial.Social.Posts do
   """
   import Ecto.Query
   alias Hybridsocial.Repo
-  alias Hybridsocial.Social.{Post, PostRevision, Reaction, Boost, Hashtag, Polls}
+  alias Hybridsocial.Social.{Post, PostRevision, Reaction, Boost, EveryoneMention, Hashtag, Polls}
   alias Hybridsocial.Premium.TierLimits
   alias Hybridsocial.Content.Emojis
   alias Hybridsocial.Config
@@ -62,6 +62,7 @@ defmodule Hybridsocial.Social.Posts do
     with {:ok, expires_at} <- resolve_expires_at(attrs, published_at || scheduled_at),
          :ok <- validate_premium_emojis(attrs["content"], identity),
          :ok <- check_trust_gates(identity, attrs),
+         :ok <- check_everyone_limit(published_at, identity_id, attrs),
          :ok <- Hybridsocial.Groups.authorize_group_post(post_attrs, identity_id),
          :ok <- check_thread_not_locked(post_attrs),
          :ok <- check_audio_allowed(attrs, limits),
@@ -72,6 +73,19 @@ defmodule Hybridsocial.Social.Posts do
       changeset
       |> Ecto.Changeset.put_change(:expires_at, expires_at)
       |> insert_post(attrs, uploader_id(identity, identity_id))
+    end
+  end
+
+  # Not for a scheduled post: what counts is the day it is published.
+  defp check_everyone_limit(nil, _identity_id, _attrs), do: :ok
+
+  defp check_everyone_limit(_published_at, identity_id, attrs) do
+    if attrs["visibility"] != "direct" and EveryoneMention.enabled?() and
+         EveryoneMention.mentioned?(attrs["content"]) and
+         EveryoneMention.limit_reached?(identity_id) do
+      {:error, :trust_everyone_limit_reached}
+    else
+      :ok
     end
   end
 
@@ -472,6 +486,8 @@ defmodule Hybridsocial.Social.Posts do
     # mentioned remote users only).
     maybe_federate_create(post)
 
+    EveryoneMention.enqueue(post)
+
     Hybridsocial.Moderation.fire_webhook("post.created", %{
       id: post.id,
       author_id: post.identity_id,
@@ -601,8 +617,9 @@ defmodule Hybridsocial.Social.Posts do
 
   @doc """
   The new-account gates (#67) for a post written by `identity`, the person
-  acting: no links, and a direct post may only reach people who follow them.
-  `:ok`, `{:error, :trust_links_not_allowed}` or `{:error, :trust_dm_not_allowed}`.
+  acting: no links, no `@everyone`, and a direct post may only reach people who
+  follow them. `:ok` or `{:error, :trust_links_not_allowed}`,
+  `:trust_everyone_not_allowed` or `:trust_dm_not_allowed`.
   `nil` (an internal caller with no acting person) is never gated.
   """
   def check_trust_gates(nil, _attrs), do: :ok
@@ -614,9 +631,15 @@ defmodule Hybridsocial.Social.Posts do
       if attr(attrs, "visibility") == "direct" do
         Hybridsocial.Accounts.Trust.check_dm(identity, direct_recipient_ids(attrs))
       else
-        :ok
+        check_everyone_gate(identity, attr(attrs, "content"))
       end
     end
+  end
+
+  defp check_everyone_gate(identity, content) do
+    if EveryoneMention.enabled?() and EveryoneMention.mentioned?(content),
+      do: Hybridsocial.Accounts.Trust.check_everyone(identity),
+      else: :ok
   end
 
   defp attr(attrs, key), do: Map.get(attrs, key)

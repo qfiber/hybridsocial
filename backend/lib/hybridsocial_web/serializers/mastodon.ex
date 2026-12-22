@@ -47,6 +47,7 @@ defmodule HybridsocialWeb.Serializers.Mastodon do
     "reblog" => "reblog",
     "reply" => "mention",
     "mention" => "mention",
+    "mention_everyone" => "mention",
     "quote" => "mention",
     "follow" => "follow",
     "follow_request" => "follow_request",
@@ -430,7 +431,8 @@ defmodule HybridsocialWeb.Serializers.Mastodon do
         media_attachments: media,
         polls: get(config, :polls) || %{},
         # Ours; other clients ignore it.
-        idempotency_keys: get(config, :idempotency_keys)
+        idempotency_keys: get(config, :idempotency_keys),
+        everyone_mention: get(config, :everyone_mention)
       },
       # Already emitted in Mastodon's shape by Instance.info/0.
       contact_account: get(info, :contact_account),

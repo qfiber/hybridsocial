@@ -5,7 +5,7 @@ defmodule Hybridsocial.Notifications.Preference do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
-  @member_types ~w(follow follow_request reaction boost quote reply mention poll_ended group_invite group_application page_invite report admin)
+  @member_types ~w(follow follow_request reaction boost quote reply mention mention_everyone poll_ended group_invite group_application page_invite report admin)
 
   # Staff email alerts (Notifications.StaffEmail) and whether each emails a
   # staff member who never set a preference. Only staff may store these.

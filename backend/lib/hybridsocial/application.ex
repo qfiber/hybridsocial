@@ -41,6 +41,8 @@ defmodule Hybridsocial.Application do
             Hybridsocial.Federation.DeliveryWorker,
             # Processes activities that arrived from other servers
             Hybridsocial.Federation.InboxWorker,
+            # Notifies followers of posts that mention @everyone (#411)
+            Hybridsocial.Social.EveryoneMentionWorker,
             Hybridsocial.Content.ScheduledPostWorker,
             Hybridsocial.Trending.Worker,
             Hybridsocial.Search.IndexWorker,

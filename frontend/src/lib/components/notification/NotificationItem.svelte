@@ -54,6 +54,7 @@
       case 'boost':
       case 'favourite':
       case 'mention':
+      case 'mention_everyone':
       case 'reply':
       case 'quote':
       case 'update':
@@ -114,6 +115,7 @@
     reaction: 'notifications.desc_reaction',
     boost: 'notifications.desc_boost',
     mention: 'notifications.desc_mention',
+    mention_everyone: 'notifications.desc_mention_everyone',
     reply: 'notifications.desc_reply',
     quote: 'notifications.desc_quote',
     poll: 'notifications.desc_poll_ended',
@@ -144,6 +146,7 @@
     reaction: 'add_reaction',
     boost: 'repeat',
     mention: 'alternate_email',
+    mention_everyone: 'alternate_email',
     reply: 'reply',
     quote: 'format_quote',
     poll: 'bar_chart',
@@ -179,6 +182,7 @@
       case 'verification_approved':
         return 'success';
       case 'mention':
+      case 'mention_everyone':
       case 'reply':
       case 'quote':
         return 'primary';

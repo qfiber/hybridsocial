@@ -131,8 +131,18 @@ defmodule Hybridsocial.Content.MarkdownRenderer do
 
   defp post_process(html) do
     html
+    |> mark_everyone()
     |> link_mentions()
     |> link_hashtags()
+  end
+
+  # Has no page to link to. The lookahead skips text inside a tag's attributes.
+  defp mark_everyone(html) do
+    Regex.replace(
+      ~r/#{Regex.source(Hybridsocial.Social.EveryoneMention.regex())}(?![^<]*>)/iu,
+      html,
+      ~S(<span class="mention">\0</span>)
+    )
   end
 
   defp link_mentions(html) do

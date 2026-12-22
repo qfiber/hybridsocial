@@ -3,6 +3,7 @@
   import { get } from 'svelte/store';
   import { api } from '$lib/api/client.js';
   import { uploadMedia, updateMedia } from '$lib/api/media.js';
+  import { getInstanceDetails } from '$lib/api/instance.js';
   import { search } from '$lib/api/search.js';
   import type { Post, MediaAttachment, Identity, PostDraft, TrendingTag } from '$lib/api/types.js';
   import { createDraft, updateDraft, getDraft, deleteDraft } from '$lib/api/drafts.js';
@@ -176,7 +177,8 @@
   // (silent "me only"). Block send until at least one mention lands
   // so the user doesn't ship a post into the void.
   let mentionCount = $derived(
-    (content.match(/@[a-zA-Z0-9_]+(@[a-zA-Z0-9.\-]+)?/g) ?? []).length,
+    // @everyone addresses nobody in a direct post.
+    (content.match(/@(?!everyone(?![a-zA-Z0-9_@]))[a-zA-Z0-9_]+(@[a-zA-Z0-9.\-]+)?/gi) ?? []).length,
   );
   let directNeedsAudience = $derived(visibility === 'direct' && mentionCount === 0);
 
@@ -1047,7 +1049,8 @@
     const text = content.substring(0, cursor);
 
     // Find the last @ that isn't preceded by a word char
-    const match = text.match(/(^|[\s\n])@([a-zA-Z0-9_@.]*)$/);
+    // Letters of any script, for @الكل.
+    const match = text.match(/(^|[\s\n])@([\p{L}0-9_@.]*)$/u);
     if (match) {
       const query = match[2];
       mentionAtPos = cursor - query.length;
@@ -1066,16 +1069,25 @@
     }
   }
 
+  // @everyone as an entry of the list, when the server offers it.
+  async function everyoneSuggestion(query: string): Promise<Identity[]> {
+    const word = ['everyone', 'الكل'].find((w) => w.startsWith(query.toLowerCase()));
+    if (!word || visibility === 'direct') return [];
+    const details = await getInstanceDetails().catch(() => null);
+    if (!details?.everyone_mention_enabled) return [];
+    return [{ id: 'everyone', handle: word, display_name: $t('composer.mention_everyone') } as Identity];
+  }
+
   async function fetchMentionSuggestions(query: string) {
-    try {
-      const results = await search(query, { type: 'accounts', limit: 4, resolve: true });
-      mentionSuggestions = results.accounts || [];
-      mentionActive = mentionSuggestions.length > 0;
-      mentionIndex = 0;
-    } catch {
-      mentionSuggestions = [];
-      mentionActive = false;
-    }
+    const [everyone, accounts] = await Promise.all([
+      everyoneSuggestion(query),
+      search(query, { type: 'accounts', limit: 4, resolve: true })
+        .then((results) => results.accounts || [])
+        .catch(() => []),
+    ]);
+    mentionSuggestions = [...everyone, ...accounts];
+    mentionActive = mentionSuggestions.length > 0;
+    mentionIndex = 0;
   }
 
   function selectMention(account: Identity) {

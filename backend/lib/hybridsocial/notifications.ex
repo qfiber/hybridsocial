@@ -320,6 +320,16 @@ defmodule Hybridsocial.Notifications do
     end)
   end
 
+  def notify_mention_everyone(post, recipient_id) do
+    create_notification(%{
+      recipient_id: recipient_id,
+      actor_id: post.identity_id,
+      type: "mention_everyone",
+      target_type: "post",
+      target_id: post.id
+    })
+  end
+
   def notify_poll_ended(poll) do
     # Notify the poll creator
     create_notification(%{
@@ -458,6 +468,8 @@ defmodule Hybridsocial.Notifications do
     end
   end
 
+  defp push_title("mention_everyone", actor_name), do: "#{actor_name} mentioned all followers"
+
   defp push_title(type, actor_name) do
     case type do
       "follow" -> "#{actor_name} followed you"
@@ -487,6 +499,8 @@ defmodule Hybridsocial.Notifications do
       _ -> "New notification"
     end
   end
+
+  defp push_body("mention_everyone"), do: "Someone you follow mentioned everyone in a post"
 
   defp push_body(type) do
     case type do

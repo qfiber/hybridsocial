@@ -114,6 +114,7 @@ defmodule Hybridsocial.Config.Registry do
     {:posting, :posts, "max_media_per_post", :integer, 4, min: 0, max: 40},
     {:posting, :posts, "characters_reserved_per_url", :integer, 23,
      min: 0, max: 2048, unit: :chars, advanced: true},
+    {:posting, :posts, "everyone_mentions_per_day", :integer, 1, min: 0, max: 100},
     {:posting, :polls, "max_poll_options", :integer, 4, min: 2, max: 50},
     {:posting, :polls, "max_poll_option_chars", :integer, 200, min: 1, unit: :chars},
     {:posting, :polls, "min_poll_expiration", :integer, 300, min: 60, unit: :seconds},
@@ -138,6 +139,7 @@ defmodule Hybridsocial.Config.Registry do
     {:posting, :messages, "group_dm_max_participants", :integer, 25, min: 2, max: 500},
     {:posting, :trust, "trust_gate_links", :boolean, true, []},
     {:posting, :trust, "trust_gate_dms", :boolean, true, []},
+    {:posting, :trust, "trust_gate_everyone", :boolean, true, []},
     {:posting, :trust, "trust_sweep_interval_minutes", :integer, 60,
      min: 1, unit: :minutes, advanced: true},
     # 0 = unlimited. Edited on the Posting limits page.
