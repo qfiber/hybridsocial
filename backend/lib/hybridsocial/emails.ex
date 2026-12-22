@@ -14,8 +14,6 @@ defmodule Hybridsocial.Emails do
   alias Hybridsocial.Emails.Renderer
   alias Hybridsocial.Repo
 
-  @default_from {"HybridSocial", "noreply@hybridsocial.local"}
-
   # ── Builders ──────────────────────────────────────────────────────
 
   @doc "Email confirmation with a token link."
@@ -387,7 +385,7 @@ defmodule Hybridsocial.Emails do
     if contact_email != "" do
       {instance_name, contact_email}
     else
-      @default_from
+      {instance_name, Hybridsocial.Mailer.default_from()}
     end
   end
 

@@ -335,20 +335,13 @@ defmodule Hybridsocial.Auth.RBAC do
   Only works if no owner exists yet.
   """
   def setup_owner(identity_id) do
-    with {:ok, role} <- get_role("owner") do
-      existing_owner =
-        from(ir in IdentityRole,
-          where: ir.role_id == ^role.id,
-          limit: 1
-        )
-        |> Repo.one()
+    if owner_exists?(),
+      do: {:error, :owner_already_exists},
+      else: assign_role(identity_id, "owner", identity_id)
+  end
 
-      if existing_owner do
-        {:error, :owner_already_exists}
-      else
-        assign_role(identity_id, "owner", identity_id)
-      end
-    end
+  def owner_exists? do
+    Repo.exists?(from ir in IdentityRole, join: r in assoc(ir, :role), where: r.name == "owner")
   end
 
   # ── Private ────────────────────────────────────────────────────────

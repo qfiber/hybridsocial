@@ -3,8 +3,16 @@ defmodule Hybridsocial.Mailer do
 
   import Swoosh.Email
 
+  @doc "The sender while the admin panel names none: `MAIL_FROM` of the environment."
+  def default_from, do: Application.get_env(:hybridsocial, :mail_from, "noreply@localhost")
+
   def send_test(to) do
-    from_address = Hybridsocial.Config.get("email_from_address", "noreply@localhost")
+    from_address =
+      case Hybridsocial.Config.get("email_from_address") do
+        address when address in [nil, ""] -> default_from()
+        address -> address
+      end
+
     instance_name = Hybridsocial.Config.get("instance_name", "HybridSocial")
 
     email =

@@ -149,6 +149,8 @@ if config_env() == :prod do
   config :hybridsocial, :cors_origins, [System.get_env("FRONTEND_URL", "https://#{host}")]
 
   # Email - check for Resend first, fall back to SMTP
+  config :hybridsocial, :mail_from, System.get_env("MAIL_FROM", "noreply@#{host}")
+
   if resend_key = System.get_env("RESEND_API_KEY") do
     config :hybridsocial, Hybridsocial.Mailer,
       adapter: Swoosh.Adapters.Resend,

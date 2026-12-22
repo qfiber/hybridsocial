@@ -59,7 +59,8 @@ with the GHCR publishing job — it catches a broken Dockerfile or dependency, b
 
 Application images are **built by CI and pulled**, not built on the production box
 (`.github/workflows/ci.yml` publishes `ghcr.io/qfiber/hybridsocial-{backend,frontend,caddy}`
-on every `main` push, tagged by commit SHA and `latest`). The repo is public so the
+on every `main` push, tagged by commit SHA and `main`, and on every release tag, tagged
+`vYYYY.MM.N` and `latest`). The repo is public so the
 packages are public — the host needs no registry credentials. **Nothing is built on the
 production host.**
 

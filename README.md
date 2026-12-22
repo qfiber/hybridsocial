@@ -47,81 +47,60 @@ you don't need Elixir or Node.
 
 ```bash
 curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker "$USER"   # then log out and back in
 ```
 
-### 1. Configure
+### Install
 
 ```bash
 git clone https://github.com/qfiber/hybridsocial.git && cd hybridsocial
-cp .env.production.example .env
-nano .env
+sudo ./install.sh
 ```
 
-Set `DOMAIN`, and pick how TLS works with `CADDY_TLS` (no certbot needed):
+It asks for your domain, whether you use Cloudflare, your handle and email, and, if you like, an
+SMTP server. Then it generates the passwords and keys, starts everything, and prints the password
+of your account, which owns the server. HTTPS needs nothing from you: Caddy gets the certificate
+and renews it. If you use Cloudflare, set its SSL mode to "Full".
 
-| Setup | Value |
-|---|---|
-| Domain proxied through Cloudflare, SSL mode "Full" | `CADDY_TLS=internal` (default) |
-| Server reachable directly | `CADDY_TLS=you@example.com` (Let's Encrypt, renewed automatically) |
-
-Then generate the passwords and keys:
-
-```bash
-sh docker/generate-secrets.sh .env
-```
+Then log in, **turn on two-factor authentication** in your account settings (the admin panel
+refuses access without it), and open `/admin`.
 
 > [!IMPORTANT]
 > **Back up `.env` somewhere safe.** If you lose `DATA_ENCRYPTION_KEY` or
 > `MESSAGE_ENCRYPTION_KEY`, the data encrypted with them is unrecoverable.
 
-### 2. Start
+### Email
+
+New accounts must confirm their email address, so set this up before other people join. If you
+skipped it during the install, fill in either SMTP (STARTTLS, port 587) or a
+[Resend](https://resend.com) key in `.env`:
 
 ```bash
-docker compose pull
-docker compose up -d              # also runs the database migrations
-docker compose exec backend bin/hybridsocial eval "Hybridsocial.Release.setup()"   # default settings, once
-docker compose restart backend    # so it reads them
-docker compose ps
-```
-
-The first start takes a few minutes. `backend`, `frontend` and `caddy` should be `Up` and
-`backend-migrate` should have exited with code 0. Then open `https://your-domain`.
-
-### 3. Create the first admin
-
-There is no default admin account. Register a normal account in the web UI (handles such as
-`admin` and `owner` are reserved), then run this with your handle. It confirms your email, so
-it works before email is set up:
-
-```bash
-docker compose exec backend bin/hybridsocial rpc '
-  id = Hybridsocial.Repo.get_by!(Hybridsocial.Accounts.Identity, handle: "your_handle").id
-  Hybridsocial.Accounts.admin_confirm_email(id) |> IO.inspect()
-  Hybridsocial.Auth.RBAC.setup_owner(id) |> IO.inspect()
-'
-```
-
-Both lines should print `{:ok, ...}`. Log in, **turn on two-factor authentication** in your
-account settings (the admin panel refuses access without it), then open `/admin`.
-
-### 4. Set up email
-
-Do this before other people sign up: new accounts must confirm their email address. Fill in
-either SMTP (STARTTLS, port 587) or a [Resend](https://resend.com) key in `.env`:
-
-```bash
+MAIL_FROM=noreply@social.example.com   # an address your provider lets you send from
 SMTP_HOST=smtp.example.com
 SMTP_PORT=587
 SMTP_USER=...
-SMTP_PASSWORD=...
+SMTP_PASSWORD='...'
 # or instead of SMTP:
 RESEND_API_KEY=...
 ```
 
-Run `docker compose up -d` to apply it. Then, in the admin panel, set both the **contact email**
-(general settings; the sender of account email) and the **From address** on the Email page (the
-sender of the test message) to an address your provider lets you send from, and send a test.
+Run `docker compose up -d` to apply it, and send yourself a test from the Email page of the admin
+panel. A **From address** set there is used for the test instead of `MAIL_FROM`, and the **contact
+email** in the general settings, once set, becomes the sender of account email, so your provider
+must allow those too.
+
+### By hand
+
+`install.sh` does no more than this:
+
+```bash
+cp .env.production.example .env
+nano .env                              # DOMAIN, and CADDY_TLS: your email, or "internal" with Cloudflare
+sh docker/generate-secrets.sh .env     # fills in the empty passwords and keys
+docker compose pull && docker compose up -d   # also creates or migrates the database
+docker compose exec backend bin/hybridsocial rpc \
+  'Hybridsocial.Release.create_owner("alice", "alice@example.com")'
+```
 
 ### If something doesn't work
 
@@ -132,7 +111,9 @@ docker compose logs --tail=50 backend      # or caddy, frontend
 
 - **502 from the site:** the backend is still starting or keeps restarting; check its logs.
 - **Certificate warning:** `CADDY_TLS=internal` is self-signed. Use Cloudflare or set your email.
-- **No confirmation email:** see step 4, or confirm the account from the admin panel.
+- **Let's Encrypt certificate missing:** the domain must lead to this server, with ports 80 and 443
+  open; `docker compose logs caddy` says what failed.
+- **No confirmation email:** see [Email](#email), or confirm the account from the admin panel.
 
 ### Upgrading
 
@@ -142,8 +123,9 @@ docker compose pull
 docker compose up -d
 ```
 
-To pin a version, set `IMAGE_TAG=<commit sha>` in `.env`; to roll back, set an older one and
-repeat the last two commands.
+This installs the newest release. To stay on a version, set `IMAGE_TAG` in `.env` to a release from
+v2026.12.0 on, such as `v2026.12.0`, or to a commit SHA. To go back, set an older one and repeat the
+last two commands.
 
 ### Optional
 
