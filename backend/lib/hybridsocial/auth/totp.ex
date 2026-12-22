@@ -33,15 +33,18 @@ defmodule Hybridsocial.Auth.TOTP do
   tolerance (RFC 6238 §5.2) and also removes a boundary-timing flake in the
   2FA/recovery tests.
   """
-  def valid_code?(secret, code) when is_binary(code) do
-    now = System.os_time(:second)
+  def valid_code?(secret, code), do: step(secret, code) != nil
 
-    Enum.any?([-@period, 0, @period], fn offset ->
-      NimbleTOTP.valid?(secret, code, time: now + offset)
+  @doc "The number of the 30-second period a valid code belongs to, or nil."
+  def step(secret, code) when is_binary(code) do
+    now = div(System.os_time(:second), @period)
+
+    Enum.find([now, now - 1, now + 1], fn step ->
+      NimbleTOTP.valid?(secret, code, time: step * @period)
     end)
   end
 
-  def valid_code?(_secret, _code), do: false
+  def step(_secret, _code), do: nil
 
   @doc """
   Generates a list of recovery codes.
