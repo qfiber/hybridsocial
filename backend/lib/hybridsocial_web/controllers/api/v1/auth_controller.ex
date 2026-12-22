@@ -142,11 +142,14 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
         |> put_status(:ok)
         |> json(tokens)
 
-      {:error, :otp_required, identity_id} ->
+      {:error, :otp_required, identity_id, factors} ->
         conn
         |> put_status(:ok)
         |> json(%{
           otp_required: true,
+          # "totp": send the code to /auth/2fa/login. "security_key": go through
+          # /auth/webauthn/login, which takes the key in place of the password.
+          methods: factors,
           identity_id: identity_id,
           # Proof that the password was right, for the second step.
           otp_token:
@@ -1019,7 +1022,7 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
   # --- Passwordless Login with Security Key (public, no auth) ---
 
   def webauthn_login_challenge(conn, %{"email" => email}) when is_binary(email) do
-    user = Accounts.get_user_by_email(email)
+    user = Accounts.get_user_by_login(email)
 
     if user && Webauthn.has_credentials?(user.identity_id) do
       json(conn, Webauthn.authentication_challenge(user.identity_id))
@@ -1033,7 +1036,7 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
   end
 
   def webauthn_login_verify(conn, %{"email" => email} = params) do
-    case Hybridsocial.Accounts.get_user_by_email(email) do
+    case Accounts.get_user_by_login(email) do
       nil ->
         conn |> put_status(:unauthorized) |> json(%{error: "auth.invalid_credentials"})
 

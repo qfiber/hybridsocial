@@ -7,6 +7,7 @@ defmodule Hybridsocial.Auth do
   alias Hybridsocial.Accounts.User
   alias Hybridsocial.Auth.Token
   alias Hybridsocial.Auth.OAuthToken
+  alias Hybridsocial.Auth.Webauthn
   alias Hybridsocial.Cache.TokenCache
 
   import Ecto.Query
@@ -54,15 +55,7 @@ defmodule Hybridsocial.Auth do
     end
   end
 
-  def login(email, password) do
-    with {:ok, user} <- Accounts.authenticate_user(email, password) do
-      if user.otp_enabled do
-        {:error, :otp_required, user.identity_id}
-      else
-        issue_tokens(user)
-      end
-    end
-  end
+  def login(email, password), do: login_with_session(email, password, %{})
 
   def issue_tokens(user, session_info \\ %{}) do
     with {:ok, access_token, _claims} <- Token.generate_access_token(user.identity_id),
@@ -87,10 +80,9 @@ defmodule Hybridsocial.Auth do
   def login_with_session(email, password, session_info) do
     case Accounts.authenticate_user(email, password) do
       {:ok, user} ->
-        if user.otp_enabled do
-          {:error, :otp_required, user.identity_id}
-        else
-          issue_tokens(user, session_info)
+        case second_factors(user) do
+          [] -> issue_tokens(user, session_info)
+          factors -> {:error, :otp_required, user.identity_id, factors}
         end
 
       # Pass these through verbatim — the controller maps each one to
@@ -99,6 +91,12 @@ defmodule Hybridsocial.Auth do
       other ->
         other
     end
+  end
+
+  defp second_factors(user) do
+    totp = if user.otp_enabled, do: ["totp"], else: []
+    key = if Webauthn.has_credentials?(user.identity_id), do: ["security_key"], else: []
+    totp ++ key
   end
 
   @doc "Second login step. The caller must have checked the password already."

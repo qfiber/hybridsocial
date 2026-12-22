@@ -4146,6 +4146,7 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
 
     serialize_account(identity)
     |> Map.merge(%{
+      security_keys_enabled: Hybridsocial.Auth.Webauthn.has_credentials?(identity.id),
       post_count: post_count,
       reply_count: reply_count,
       media_count: media_count,

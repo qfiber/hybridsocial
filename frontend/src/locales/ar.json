@@ -1481,7 +1481,7 @@
   "settings.security_2fa_recovery_nudge": "المصادقة الثنائية مفعّلة لديك لكن لا يوجد رمز استرداد بعد، لذا إذا فقدت الوصول إلى بريدك الإلكتروني فلن تتمكن من العودة إلى حسابك.",
   "settings.security_2fa_recovery_nudge_link": "أنشئ رمزًا أدناه.",
   "settings.security_keys_title": "مفاتيح الأمان",
-  "settings.security_keys_desc": "استخدم مفتاح أمان فعليًا أو البصمة أو مفتاح المرور (مثل YubiKey أو Bitwarden أو Touch ID) لتسجيل دخول آمن.",
+  "settings.security_keys_desc": "استخدم مفتاح أمان فعليًا أو البصمة أو مفتاح المرور (مثل YubiKey أو Bitwarden أو Touch ID) لتسجيل دخول آمن. بعد إضافة مفتاح، سيُطلب منك أيضًا عند تسجيل الدخول بكلمة المرور، لذا أضف مفتاحًا ثانيًا تحسبًا لضياعه.",
   "settings.security_keys_load_failed": "تعذّر تحميل مفاتيح الأمان",
   "settings.security_keys_unsupported": "هذا المتصفح لا يدعم WebAuthn",
   "settings.security_keys_registered": "تم تسجيل مفتاح الأمان",

@@ -84,6 +84,52 @@ defmodule HybridsocialWeb.Api.V1.WebauthnLoginTest do
     assert conn |> login(params) |> json_response(401)
   end
 
+  test "the password alone no longer signs in once there is a key", ctx do
+    params = %{"email" => @email, "password" => valid_password()}
+
+    assert %{"access_token" => _} =
+             ctx.conn |> post("/api/v1/auth/login", params) |> json_response(200)
+
+    {:ok, _} = register(ctx.identity, ctx.key)
+    answer = ctx.conn |> post("/api/v1/auth/login", params) |> json_response(200)
+    assert answer["methods"] == ["security_key"]
+    refute answer["access_token"]
+
+    # The key signs in under the handle too, as the password form takes either.
+    for name <- ["passkeyuser", @email] do
+      %{"challenge" => challenge} =
+        ctx.conn
+        |> post("/api/v1/auth/webauthn/login/challenge", %{"email" => name})
+        |> json_response(200)
+
+      key = assertion(ctx.key, client_data("webauthn.get", challenge))
+      assert ctx.conn |> login(%{key | "email" => name}) |> json_response(200)
+    end
+
+    # Staff can let in someone who lost the key.
+    {:ok, _} = Hybridsocial.Accounts.admin_disable_2fa(ctx.identity.id)
+
+    assert %{"access_token" => _} =
+             ctx.conn |> post("/api/v1/auth/login", params) |> json_response(200)
+  end
+
+  test "a challenge is for one account and one use, and older ones end with it", ctx do
+    {:ok, _} = register(ctx.identity, ctx.key)
+    older = login_challenge(ctx.conn)
+    newer = login_challenge(ctx.conn)
+    foreign = Webauthn.authentication_challenge(create_user("otherkey").id).challenge
+
+    try_key = fn challenge ->
+      login(ctx.conn, assertion(ctx.key, client_data("webauthn.get", challenge))).status
+    end
+
+    assert try_key.(foreign) == 401
+    assert try_key.(newer) == 200
+    assert try_key.(newer) == 401
+    assert try_key.(older) == 401
+    refute Base.url_decode64!(newer, padding: false) =~ ctx.identity.id
+  end
+
   test "knowing the credential id is not enough", %{conn: conn, identity: identity, key: key} do
     {:ok, _} = register(identity, key)
 

@@ -2004,7 +2004,7 @@
   "settings.security_2fa_recovery_nudge": "You have 2FA on but no recovery code yet, so if you lose access to your email you won't be able to get back in.",
   "settings.security_2fa_recovery_nudge_link": "Generate one below.",
   "settings.security_keys_title": "Security keys",
-  "settings.security_keys_desc": "Use a hardware security key, biometric, or passkey (e.g. YubiKey, Bitwarden, Touch ID) for secure login.",
+  "settings.security_keys_desc": "Use a hardware security key, biometric, or passkey (e.g. YubiKey, Bitwarden, Touch ID) for secure login. Once you add one, signing in with your password asks for it too, so add a second one in case you lose it.",
   "settings.security_keys_load_failed": "Could not load your security keys",
   "settings.security_keys_unsupported": "WebAuthn not supported in this browser",
   "settings.security_keys_registered": "Security key registered",
