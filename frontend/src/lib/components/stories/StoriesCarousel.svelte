@@ -158,7 +158,7 @@
 {#snippet dashes(stories: Story[])}
   <span class="dashes" aria-hidden="true">
     {#each stories as story (story.id)}
-      <span class="dash" class:dash-viewed={story.viewed}></span>
+      <span class="dash" class:dash-viewed={story.viewed || story.is_own}></span>
     {/each}
   </span>
 {/snippet}
@@ -295,25 +295,26 @@
     pointer-events: none;
   }
 
-  /* One dash per story, faded once seen. */
+  /* One dash per story: brand colour until seen, then grey. */
   .dashes {
     position: absolute;
     top: 6px;
     inset-inline: 8px;
     display: flex;
-    gap: 2px;
+    gap: 3px;
     pointer-events: none;
   }
 
   .dash {
     flex: 1 1 0;
-    height: 3px;
+    height: 4px;
     border-radius: 2px;
-    background: #fff;
-    box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+    background: var(--color-primary);
+    /* The white edge keeps it readable on any picture. */
+    box-shadow: 0 0 0 1px #fff;
   }
 
-  .dash-viewed { opacity: 0.5; }
+  .dash-viewed { background: #9ca3af; }
 
   .tile-avatar {
     position: absolute;
@@ -324,12 +325,11 @@
     border-radius: 50%;
     overflow: hidden;
     background: var(--color-surface);
-    /* Default = "viewed": a subtle white outline keeps the avatar
-       readable against any photo without screaming "new content". */
-    box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 3px rgba(0, 0, 0, 0.2);
+    /* Default = "viewed": grey. */
+    box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px #9ca3af;
   }
 
-  /* "Unviewed" = blue ring like Facebook. We use the brand primary
+  /* "Unviewed" = coloured ring like Facebook. We use the brand primary
      so it inherits whatever theme palette the instance picks. */
   .tile-avatar-unviewed {
     box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-primary);

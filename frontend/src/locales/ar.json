@@ -475,6 +475,7 @@
   "header.remove_account": "إزالة من هذه القائمة",
   "header.remove_account_aria": "إزالة @{handle} من هذه القائمة",
   "header.add_account": "إضافة حساب آخر",
+  "header.switch_failed": "تعذّر تبديل الحساب. تحقّق من اتصالك وحاول مجددًا.",
   "discover.title": "اكتشف",
   "discover.trending": "الرائج",
   "discover.people_talking.zero": "{num} شخص يتحدث",

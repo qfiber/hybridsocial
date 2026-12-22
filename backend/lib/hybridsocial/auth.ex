@@ -229,6 +229,14 @@ defmodule Hybridsocial.Auth do
     end
   end
 
+  @doc "The account a refresh token still signs in to, or nil."
+  def refresh_token_owner(refresh_token) do
+    case get_refreshable_token(Token.hash_token(refresh_token)) do
+      nil -> nil
+      oauth_token -> oauth_token.identity_id
+    end
+  end
+
   @doc "Ends the session a refresh token belongs to."
   def logout_refresh(refresh_token) do
     case Repo.get_by(OAuthToken, refresh_token_hash: Token.hash_token(refresh_token)) do

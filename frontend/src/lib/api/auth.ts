@@ -29,8 +29,17 @@ export function refreshTokens(): Promise<AuthTokens> {
   return api.post('/api/v1/auth/refresh', {});
 }
 
-export function logout(): Promise<void> {
+/** `other_accounts`: ids of the accounts still signed in in this browser. */
+export function logout(): Promise<{ other_accounts?: string[] }> {
   return api.post('/api/v1/auth/logout');
+}
+
+export function switchAccount(id: string): Promise<{ identity_id: string }> {
+  return api.post(`/api/v1/auth/accounts/${encodeURIComponent(id)}/switch`);
+}
+
+export function forgetAccount(id: string): Promise<void> {
+  return api.delete(`/api/v1/auth/accounts/${encodeURIComponent(id)}`);
 }
 
 export function getCurrentUser(): Promise<Identity> {

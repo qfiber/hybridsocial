@@ -99,6 +99,84 @@ defmodule HybridsocialWeb.Api.V1.AuthControllerTest do
     end
   end
 
+  describe "several accounts in one browser" do
+    setup %{conn: conn} do
+      [a, b] =
+        for handle <- ["first", "second"] do
+          {:ok, identity} =
+            Accounts.register_user(%{
+              @valid_attrs
+              | "handle" => handle,
+                "email" => "#{handle}@example.com"
+            })
+
+          confirm_email(identity)
+          identity.id
+        end
+
+      %{conn: conn |> sign_in("first") |> sign_in("second"), a: a, b: b}
+    end
+
+    test "switching keeps both signed in", %{conn: conn, a: a, b: b} do
+      assert me(conn) == b
+
+      conn = conn |> recycle() |> post("/api/v1/auth/accounts/#{a}/switch")
+      assert json_response(conn, 200)["identity_id"] == a
+      assert me(conn) == a
+
+      conn = conn |> recycle() |> post("/api/v1/auth/accounts/#{b}/switch")
+      assert me(conn) == b
+    end
+
+    test "parked cookies are out of reach of scripts", %{conn: conn, a: a} do
+      assert %{http_only: true, same_site: "Lax", path: "/api/v1/auth"} =
+               conn.resp_cookies["hs_account_#{a}"]
+    end
+
+    test "signing out leaves the other account", %{conn: conn, a: a, b: b} do
+      conn = conn |> recycle() |> post("/api/v1/auth/logout")
+      assert json_response(conn, 200)["other_accounts"] == [a]
+
+      conn = conn |> recycle() |> post("/api/v1/auth/accounts/#{a}/switch")
+      assert me(conn) == a
+      assert conn |> recycle() |> post("/api/v1/auth/accounts/#{b}/switch") |> response(401)
+    end
+
+    test "a forgotten account's session ends", %{conn: conn, a: a} do
+      token = conn.resp_cookies["hs_account_#{a}"].value
+      conn = conn |> recycle() |> delete("/api/v1/auth/accounts/#{a}")
+      assert response(conn, 204)
+
+      assert conn |> recycle() |> post("/api/v1/auth/accounts/#{a}/switch") |> response(401)
+
+      assert build_conn()
+             |> post("/api/v1/auth/refresh", %{"refresh_token" => token})
+             |> response(401)
+    end
+
+    test "one account's token doesn't open another", %{conn: conn, a: a, b: b} do
+      token = conn.resp_cookies["hs_account_#{a}"].value
+
+      assert build_conn()
+             |> put_req_cookie("hs_account_#{b}", token)
+             |> post("/api/v1/auth/accounts/#{b}/switch")
+             |> response(401)
+    end
+
+    defp sign_in(conn, handle) do
+      conn
+      |> recycle()
+      |> post("/api/v1/auth/login", %{
+        "email" => "#{handle}@example.com",
+        "password" => "password1234567890"
+      })
+    end
+
+    defp me(conn) do
+      (conn |> recycle() |> get("/api/v1/auth/me") |> json_response(200))["id"]
+    end
+  end
+
   describe "GET /api/v1/auth/me" do
     test "returns current user when authenticated", %{conn: conn} do
       {:ok, identity} = Accounts.register_user(@valid_attrs)
