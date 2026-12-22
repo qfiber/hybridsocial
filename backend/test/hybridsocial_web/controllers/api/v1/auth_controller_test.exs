@@ -424,6 +424,30 @@ defmodule HybridsocialWeb.Api.V1.AuthControllerTest do
       conn = post(conn, "/api/v1/auth/2fa/login", %{"otp_token" => token, "code" => code})
       assert json_response(conn, 429)
     end
+
+    test "the cap lifts after 15 minutes, and a sign-in clears the count", ctx do
+      user = Hybridsocial.Repo.get!(Hybridsocial.Accounts.User, ctx.identity_id)
+      since = DateTime.add(DateTime.utc_now(), -901, :second)
+
+      user
+      |> Ecto.Changeset.change(otp_attempts: 11, otp_attempts_since: since)
+      |> Hybridsocial.Repo.update!()
+
+      code = NimbleTOTP.verification_code(ctx.secret)
+      params = %{"otp_token" => otp_token(ctx.conn), "code" => code}
+      assert ctx.conn |> post("/api/v1/auth/2fa/login", params) |> json_response(200)
+      assert Hybridsocial.Repo.reload!(user).otp_attempts == 0
+    end
+
+    test "a code works once, and an older one not at all after it", ctx do
+      now = System.os_time(:second)
+      code = NimbleTOTP.verification_code(ctx.secret, time: now)
+      older = NimbleTOTP.verification_code(ctx.secret, time: now - 30)
+
+      assert {:ok, _} = Accounts.verify_2fa(ctx.identity_id, code)
+      assert {:error, :invalid_code} = Accounts.verify_2fa(ctx.identity_id, code)
+      assert {:error, :invalid_code} = Accounts.verify_2fa(ctx.identity_id, older)
+    end
   end
 
   defp otp_token(conn) do

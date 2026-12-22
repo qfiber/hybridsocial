@@ -7,7 +7,6 @@ defmodule Hybridsocial.Auth do
   alias Hybridsocial.Accounts.User
   alias Hybridsocial.Auth.Token
   alias Hybridsocial.Auth.OAuthToken
-  alias Hybridsocial.Cache
   alias Hybridsocial.Cache.TokenCache
 
   import Ecto.Query
@@ -110,17 +109,14 @@ defmodule Hybridsocial.Auth do
   are capped per account, since the request rate limit is per IP address.
   """
   def login_with_otp_session(identity_id, code, session_info) do
-    attempts_key = "otp_login_attempts:#{identity_id}"
-
     result =
-      case Cache.increment(attempts_key, @otp_attempt_window) do
-        {:ok, count} when count > @otp_attempts -> {:error, :too_many_attempts}
-        _ -> Accounts.verify_2fa(identity_id, code)
-      end
+      if Accounts.count_otp_attempt(identity_id, @otp_attempt_window) > @otp_attempts,
+        do: {:error, :too_many_attempts},
+        else: Accounts.verify_2fa(identity_id, code)
 
     case result do
       {:ok, user} ->
-        Cache.delete(attempts_key)
+        Accounts.clear_otp_attempts(identity_id)
         user = Repo.preload(user, :identity)
         issue_tokens(user, session_info)
 

@@ -28,6 +28,10 @@ defmodule Hybridsocial.Accounts.User do
     field :reset_token_at, :utc_datetime_usec
     field :otp_secret, Hybridsocial.Crypto.EncryptedBinary, context: "user.otp_secret"
     field :otp_enabled, :boolean, default: false
+    # Here and not in the cache, so that they hold while Valkey is away.
+    field :otp_attempts, :integer, default: 0
+    field :otp_attempts_since, :utc_datetime_usec
+    field :otp_last_step, :integer
     field :recovery_codes_hash, :string
     field :approved_at, :utc_datetime_usec
     field :approval_required, :boolean, default: false

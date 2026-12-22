@@ -1473,8 +1473,8 @@ defmodule Hybridsocial.Accounts do
 
       user ->
         with {:ok, secret} <- decode_otp_secret(user),
-             true <- TOTP.valid_code?(secret, code),
-             true <- first_use?(identity_id, code) do
+             step when is_integer(step) <- TOTP.step(secret, code),
+             true <- first_use?(identity_id, step) do
           with :ok <- check_may_sign_in(Repo.preload(user, :identity)), do: {:ok, user}
         else
           _ -> {:error, :invalid_code}
@@ -1484,11 +1484,53 @@ defmodule Hybridsocial.Accounts do
 
   # A code stays valid for up to 90 seconds; without this, one seen over a
   # shoulder could be used again.
-  defp first_use?(identity_id, code) do
-    case Hybridsocial.Cache.increment("otp_used:#{identity_id}:#{code}", 90) do
-      {:ok, count} when count > 1 -> false
-      _ -> true
-    end
+  defp first_use?(identity_id, step) do
+    {count, _} =
+      User
+      |> where([u], u.identity_id == ^identity_id)
+      |> where([u], is_nil(u.otp_last_step) or u.otp_last_step < ^step)
+      |> Repo.update_all(set: [otp_last_step: step])
+
+    count == 1
+  end
+
+  @doc "Counts a try at the second login step; returns how many there were in the last `window` seconds."
+  def count_otp_attempt(identity_id, window) do
+    now = DateTime.utc_now()
+    cutoff = DateTime.add(now, -window, :second)
+
+    {_, counts} =
+      User
+      |> where([u], u.identity_id == ^identity_id)
+      |> select([u], u.otp_attempts)
+      |> update([u],
+        set: [
+          otp_attempts:
+            fragment(
+              "CASE WHEN ? > ? THEN ? + 1 ELSE 1 END",
+              u.otp_attempts_since,
+              ^cutoff,
+              u.otp_attempts
+            ),
+          otp_attempts_since:
+            fragment(
+              "CASE WHEN ? > ? THEN ? ELSE ? END",
+              u.otp_attempts_since,
+              ^cutoff,
+              u.otp_attempts_since,
+              ^now
+            )
+        ]
+      )
+      |> Repo.update_all([])
+
+    List.first(counts, 0)
+  end
+
+  def clear_otp_attempts(identity_id) do
+    User
+    |> where([u], u.identity_id == ^identity_id)
+    |> Repo.update_all(set: [otp_attempts: 0, otp_attempts_since: nil])
   end
 
   defp get_user(identity_id) do
