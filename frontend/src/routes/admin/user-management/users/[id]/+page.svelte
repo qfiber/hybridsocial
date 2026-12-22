@@ -815,8 +815,8 @@
           {/if}
           <button class="btn btn-secondary" disabled={busy === 'sendreset'} onclick={() => run('sendreset', () => sendUserPasswordResetEmail(user!.id), 'Password-reset email sent')}>Send password-reset email</button>
           <button class="btn btn-secondary" disabled={busy === 'resetpw'} onclick={handleResetPassword}>Generate new password</button>
-          {#if user.two_factor_enabled}
-            <button class="btn btn-danger" disabled={busy === '2fa'} onclick={() => run('2fa', () => disableUserTwoFactor(user!.id), '2FA disabled')}>Disable 2FA</button>
+          {#if user.two_factor_enabled || user.security_keys_enabled}
+            <button class="btn btn-danger" disabled={busy === '2fa'} onclick={() => run('2fa', () => disableUserTwoFactor(user!.id), '2FA disabled')}>Disable 2FA{user.security_keys_enabled ? ' and remove security keys' : ''}</button>
           {/if}
         </div>
 

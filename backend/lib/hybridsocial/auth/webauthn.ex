@@ -14,7 +14,7 @@ defmodule Hybridsocial.Auth.Webauthn do
   """
 
   import Ecto.Query
-  alias Hybridsocial.Cache
+  alias Hybridsocial.Accounts.User
   alias Hybridsocial.Repo
   alias Hybridsocial.Auth.WebauthnCredential
 
@@ -23,11 +23,9 @@ defmodule Hybridsocial.Auth.Webauthn do
 
   @doc "Generate a registration challenge for a user."
   def registration_challenge(identity_id) do
-    challenge = :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
+    challenge = new_challenge(identity_id)
     rp_id = URI.parse(HybridsocialWeb.Endpoint.url()).host
     rp_name = Hybridsocial.Config.get("instance_name", "HybridSocial")
-
-    store_challenge(identity_id, challenge)
 
     %{
       challenge: challenge,
@@ -54,17 +52,18 @@ defmodule Hybridsocial.Auth.Webauthn do
 
   @doc "Verify and store a registration response."
   def verify_registration(identity_id, params) do
-    with {:ok, challenge} <- take_challenge(identity_id),
-         %{"attestationObject" => attestation, "clientDataJSON" => client_data} <-
+    with %{"attestationObject" => attestation, "clientDataJSON" => client_data} <-
            params["response"],
          {:ok, attestation} <- decode64(attestation, &Base.decode64/1),
          {:ok, client_data} <- decode64(client_data, &Base.decode64/1),
+         {:ok, challenge, made_at} <- read_challenge(identity_id, client_data),
          {:ok, {auth_data, _attestation_result}} <-
            Wax.register(
              attestation,
              client_data,
              Wax.new_registration_challenge(wax_opts(challenge))
-           ) do
+           ),
+         :ok <- spend_challenge(identity_id, made_at) do
       credential = auth_data.attested_credential_data
 
       %WebauthnCredential{}
@@ -84,9 +83,8 @@ defmodule Hybridsocial.Auth.Webauthn do
 
   @doc "Generate an authentication challenge."
   def authentication_challenge(identity_id) do
-    challenge = new_challenge()
-    store_challenge(identity_id, challenge)
-    request_options(challenge, Enum.map(list_credentials(identity_id), & &1.credential_id))
+    ids = Enum.map(list_credentials(identity_id), & &1.credential_id)
+    request_options(new_challenge(identity_id), ids)
   end
 
   @doc """
@@ -97,10 +95,8 @@ defmodule Hybridsocial.Auth.Webauthn do
     id =
       email |> Hybridsocial.Crypto.blind_index("webauthn.decoy") |> Base.decode16!(case: :lower)
 
-    request_options(new_challenge(), [Base.url_encode64(id, padding: false)])
+    request_options(new_challenge(Ecto.UUID.generate()), [Base.url_encode64(id, padding: false)])
   end
-
-  defp new_challenge, do: :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
 
   defp request_options(challenge, credential_ids) do
     %{
@@ -117,10 +113,10 @@ defmodule Hybridsocial.Auth.Webauthn do
   `client_data_json` and `signature`, all base64url.
   """
   def verify_authentication(identity_id, params) do
-    with {:ok, challenge} <- take_challenge(identity_id),
-         {:ok, cred} <- get_credential(identity_id, params["credential_id"]),
+    with {:ok, cred} <- get_credential(identity_id, params["credential_id"]),
          {:ok, auth_data_bin} <- decode64(params["authenticator_data"], &url_decode64/1),
          {:ok, client_data} <- decode64(params["client_data_json"], &url_decode64/1),
+         {:ok, challenge, made_at} <- read_challenge(identity_id, client_data),
          {:ok, signature} <- decode64(params["signature"], &url_decode64/1),
          {:ok, public_key} <- decode_public_key(cred.public_key),
          {:ok, auth_data} <-
@@ -131,7 +127,8 @@ defmodule Hybridsocial.Auth.Webauthn do
              client_data,
              Wax.new_authentication_challenge(wax_opts(challenge)),
              [{cred.credential_id, public_key}]
-           ) do
+           ),
+         :ok <- spend_challenge(identity_id, made_at) do
       # The count is recorded, not enforced: synced passkeys always send 0, and
       # older rows hold counts we made up.
       cred
@@ -234,23 +231,40 @@ defmodule Hybridsocial.Auth.Webauthn do
     _ -> :error
   end
 
-  # --- Challenge storage ---
+  # --- Challenges ---
 
-  defp store_challenge(identity_id, challenge) do
-    Cache.set(challenge_key(identity_id), challenge, @challenge_ttl)
+  # A challenge is an encrypted token, so nothing has to be stored to recognise
+  # it and it works while Valkey is away. Encrypted, as sign-in hands one to
+  # anybody and it holds the account's id.
+  @salt "webauthn challenge"
+
+  defp new_challenge(identity_id) do
+    HybridsocialWeb.Endpoint
+    |> Phoenix.Token.encrypt(@salt, {identity_id, System.system_time(:microsecond)})
+    |> Base.url_encode64(padding: false)
   end
 
-  # Each challenge is good for one attempt.
-  defp take_challenge(identity_id) do
-    case Cache.get(challenge_key(identity_id)) do
-      nil ->
-        {:error, :challenge_expired}
-
-      challenge ->
-        Cache.delete(challenge_key(identity_id))
-        {:ok, challenge}
+  defp read_challenge(identity_id, client_data) do
+    with {:ok, %{"challenge" => challenge}} when is_binary(challenge) <-
+           Jason.decode(client_data),
+         {:ok, token} <- url_decode64(challenge),
+         {:ok, {^identity_id, made_at}} <-
+           Phoenix.Token.decrypt(HybridsocialWeb.Endpoint, @salt, token, max_age: @challenge_ttl) do
+      {:ok, challenge, made_at}
+    else
+      {:error, :expired} -> {:error, :challenge_expired}
+      _ -> {:error, :invalid_response}
     end
   end
 
-  defp challenge_key(identity_id), do: "webauthn_challenge:#{identity_id}"
+  # Each challenge is good for one use, and no older one works after it.
+  defp spend_challenge(identity_id, made_at) do
+    {count, _} =
+      User
+      |> where([u], u.identity_id == ^identity_id)
+      |> where([u], is_nil(u.webauthn_last_challenge) or u.webauthn_last_challenge < ^made_at)
+      |> Repo.update_all(set: [webauthn_last_challenge: made_at])
+
+    if count == 1, do: :ok, else: {:error, :challenge_expired}
+  end
 end

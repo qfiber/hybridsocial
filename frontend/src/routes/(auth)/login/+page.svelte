@@ -34,6 +34,7 @@
   let passkeyError = $state('');
   let otpRequired = $state(false);
   let otpToken = $state('');
+  let keyAccepted = $state(false);
   let otpCountdown = $state(60);
   let otpExpired = $state(false);
 
@@ -159,11 +160,18 @@
           access_token?: string;
           refresh_token?: string;
           otp_required?: boolean;
+          methods?: ('totp' | 'security_key')[];
           otp_token?: string;
           expires_in?: number;
         }>('/api/v1/auth/login', body);
 
         if (result.otp_required) {
+          keyAccepted = result.methods?.includes('security_key') ?? false;
+          if (keyAccepted && !result.methods?.includes('totp')) {
+            openPasskeyMode();
+            await passkeyNext();
+            return;
+          }
           otpRequired = true;
           otpToken = result.otp_token || '';
           startCountdown();
@@ -509,6 +517,13 @@
     {/if}
   </form>
 
+  {#if otpRequired && keyAccepted}
+    <button type="button" class="auth-passkey-btn" onclick={() => { openPasskeyMode(); passkeyNext(); }}>
+      <span class="material-symbols-outlined" style="font-size: 20px">key</span>
+      {$t('login.key_title')}
+    </button>
+  {/if}
+
   {#if otpRequired && !otpExpired}
     <button
       type="button"
@@ -556,9 +571,10 @@
 
         <form onsubmit={(e) => { e.preventDefault(); passkeyNext(); }}>
           <input
-            type="email"
+            type="text"
+            autocomplete="username"
             class="passkey-input"
-            placeholder={$t('auth.email')}
+            placeholder={$t('login.identifier')}
             bind:value={passkeyEmail}
             autofocus
           />

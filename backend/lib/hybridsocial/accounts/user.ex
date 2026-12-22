@@ -32,6 +32,8 @@ defmodule Hybridsocial.Accounts.User do
     field :otp_attempts, :integer, default: 0
     field :otp_attempts_since, :utc_datetime_usec
     field :otp_last_step, :integer
+    # When the newest security-key challenge that was used was made, in microseconds.
+    field :webauthn_last_challenge, :integer
     field :recovery_codes_hash, :string
     field :approved_at, :utc_datetime_usec
     field :approval_required, :boolean, default: false

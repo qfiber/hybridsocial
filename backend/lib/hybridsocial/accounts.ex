@@ -583,8 +583,11 @@ defmodule Hybridsocial.Accounts do
   # `identifier` is either an email or a handle (username) — the login
   # form accepts both. Email is tried first (the common case); a handle
   # input simply misses the email blind index and falls through.
+  def get_user_by_login(identifier),
+    do: get_user_by_email(identifier) || get_user_by_handle(identifier)
+
   def authenticate_user(identifier, password) do
-    case get_user_by_email(identifier) || get_user_by_handle(identifier) do
+    case get_user_by_login(identifier) do
       nil ->
         # Prevent timing attacks
         Bcrypt.no_user_verify()
@@ -1372,14 +1375,23 @@ defmodule Hybridsocial.Accounts do
   end
 
   @doc """
-  Admin-only: clears TOTP + recovery codes without requiring a
-  current code. Used when a user is locked out and has asked staff
-  to remove 2FA so they can log in again.
+  Admin-only: clears TOTP, recovery codes and security keys without
+  requiring a current code. Used when a user is locked out and has asked
+  staff to remove 2FA so they can log in again.
   """
   def admin_disable_2fa(identity_id) do
     case get_user(identity_id) do
-      nil -> {:error, :not_found}
-      user -> user |> User.otp_disable_changeset() |> Repo.update()
+      nil ->
+        {:error, :not_found}
+
+      user ->
+        Repo.transaction(fn ->
+          Repo.delete_all(
+            where(Hybridsocial.Auth.WebauthnCredential, [c], c.identity_id == ^identity_id)
+          )
+
+          user |> User.otp_disable_changeset() |> Repo.update!()
+        end)
     end
   end
 
