@@ -7,7 +7,8 @@
   import { addToast } from '$lib/stores/toast.js';
   import { instanceName } from '$lib/stores/instance.js';
   import { t } from '$lib/stores/i18n.js';
-  import { t as translate } from '$lib/utils/i18n.js';
+  import { t as translate, tError } from '$lib/utils/i18n.js';
+  import { ApiError } from '$lib/api/client.js';
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import Modal from '$lib/components/ui/Modal.svelte';
   import Toggle from '$lib/components/ui/Toggle.svelte';
@@ -310,7 +311,7 @@
         setUser(user);
       } catch {};
     } catch (e) {
-      twoFAError = e instanceof Error ? e.message : translate('settings.security_2fa_invalid_verification');
+      twoFAError = e instanceof ApiError ? tError(e.body.error) : translate('settings.security_2fa_invalid_verification');
     } finally {
       twoFALoading = false;
     }
@@ -327,7 +328,7 @@
       twoFASuccess = translate('settings.security_2fa_disabled_message');
       setTimeout(() => { twoFASuccess = null; }, 3000);
     } catch (e) {
-      twoFAError = e instanceof Error ? e.message : translate('settings.security_2fa_invalid_code');
+      twoFAError = e instanceof ApiError ? tError(e.body.error) : translate('settings.security_2fa_invalid_code');
     } finally {
       twoFALoading = false;
     }

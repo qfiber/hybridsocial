@@ -1342,12 +1342,14 @@ defmodule Hybridsocial.Accounts do
         {:error, :not_found}
 
       user ->
-        with {:ok, secret} <- decode_otp_secret(user),
-             true <- TOTP.valid_code?(secret, code) do
-          user |> User.otp_enable_changeset() |> Repo.update()
-        else
-          _ -> {:error, :invalid_code}
-        end
+        limit_otp_attempts(identity_id, fn ->
+          with {:ok, secret} <- decode_otp_secret(user),
+               true <- TOTP.valid_code?(secret, code) do
+            user |> User.otp_enable_changeset() |> Repo.update()
+          else
+            _ -> {:error, :invalid_code}
+          end
+        end)
     end
   end
 
@@ -1358,12 +1360,14 @@ defmodule Hybridsocial.Accounts do
         {:error, :not_found}
 
       user ->
-        with {:ok, secret} <- decode_otp_secret(user),
-             true <- TOTP.valid_code?(secret, code) do
-          user |> User.otp_disable_changeset() |> Repo.update()
-        else
-          _ -> {:error, :invalid_code}
-        end
+        limit_otp_attempts(identity_id, fn ->
+          with {:ok, secret} <- decode_otp_secret(user),
+               true <- TOTP.valid_code?(secret, code) do
+            user |> User.otp_disable_changeset() |> Repo.update()
+          else
+            _ -> {:error, :invalid_code}
+          end
+        end)
     end
   end
 
@@ -1465,20 +1469,22 @@ defmodule Hybridsocial.Accounts do
     end
   end
 
-  @doc "Verifies a TOTP code for login."
+  @doc "Verifies a TOTP code for login and for unlocking the admin panel."
   def verify_2fa(identity_id, code) do
     case get_user(identity_id) do
       nil ->
         {:error, :not_found}
 
       user ->
-        with {:ok, secret} <- decode_otp_secret(user),
-             step when is_integer(step) <- TOTP.step(secret, code),
-             true <- first_use?(identity_id, step) do
-          with :ok <- check_may_sign_in(Repo.preload(user, :identity)), do: {:ok, user}
-        else
-          _ -> {:error, :invalid_code}
-        end
+        limit_otp_attempts(identity_id, fn ->
+          with {:ok, secret} <- decode_otp_secret(user),
+               step when is_integer(step) <- TOTP.step(secret, code),
+               true <- first_use?(identity_id, step) do
+            with :ok <- check_may_sign_in(Repo.preload(user, :identity)), do: {:ok, user}
+          else
+            _ -> {:error, :invalid_code}
+          end
+        end)
     end
   end
 
@@ -1494,10 +1500,23 @@ defmodule Hybridsocial.Accounts do
     count == 1
   end
 
-  @doc "Counts a try at the second login step; returns how many there were in the last `window` seconds."
-  def count_otp_attempt(identity_id, window) do
+  @otp_attempts 10
+  @otp_attempt_window 900
+
+  # Everywhere a code is checked, per account: the request limit is per address.
+  defp limit_otp_attempts(identity_id, check) do
+    if count_otp_attempt(identity_id) > @otp_attempts do
+      {:error, :too_many_attempts}
+    else
+      result = check.()
+      if match?({:ok, _}, result), do: clear_otp_attempts(identity_id)
+      result
+    end
+  end
+
+  defp count_otp_attempt(identity_id) do
     now = DateTime.utc_now()
-    cutoff = DateTime.add(now, -window, :second)
+    cutoff = DateTime.add(now, -@otp_attempt_window, :second)
 
     {_, counts} =
       User
@@ -1527,7 +1546,7 @@ defmodule Hybridsocial.Accounts do
     List.first(counts, 0)
   end
 
-  def clear_otp_attempts(identity_id) do
+  defp clear_otp_attempts(identity_id) do
     User
     |> where([u], u.identity_id == ^identity_id)
     |> Repo.update_all(set: [otp_attempts: 0, otp_attempts_since: nil])

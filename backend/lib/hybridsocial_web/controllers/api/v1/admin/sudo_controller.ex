@@ -66,6 +66,10 @@ defmodule HybridsocialWeb.Api.V1.Admin.SudoController do
             log_failure(identity, "invalid_code", conn)
             unauthorized(conn, "sudo.invalid_code")
 
+          {:error, :too_many_attempts} ->
+            log_failure(identity, "too_many_attempts", conn)
+            conn |> put_status(:too_many_requests) |> json(%{error: "rate_limit.exceeded"})
+
           {:error, :not_found} ->
             unauthorized(conn, "sudo.invalid_password")
 
