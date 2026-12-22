@@ -107,7 +107,13 @@ defmodule Hybridsocial.Search.OpenSearch do
 
     body = Map.merge(query, %{size: size, from: from})
 
-    case request(:post, "/#{index_name}/_search", body) do
+    # Someone is waiting, and the caller can ask Postgres instead.
+    result =
+      Hybridsocial.Outage.guard(:opensearch, 30_000, fn ->
+        request(:post, "/#{index_name}/_search", body, recv_timeout: 5_000, timeout: 2_000)
+      end)
+
+    case result do
       {:ok, %{status_code: 200, body: resp_body}} ->
         case Jason.decode(resp_body) do
           {:ok, %{"hits" => %{"hits" => hits, "total" => total}} = resp} ->
@@ -165,6 +171,9 @@ defmodule Hybridsocial.Search.OpenSearch do
         b -> Jason.encode!(b)
       end
 
-    Hybridsocial.HTTP.request(method, url, encoded_body, headers, recv_timeout: 15_000)
+    http_opts =
+      Keyword.merge([recv_timeout: 15_000], Keyword.take(opts, [:recv_timeout, :timeout]))
+
+    Hybridsocial.HTTP.request(method, url, encoded_body, headers, http_opts)
   end
 end
