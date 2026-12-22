@@ -4,6 +4,32 @@ HybridSocial uses calendar versioning: `YYYY.MM.N`, where `N` counts releases
 within the month from 0. The running build's commit is shown alongside the
 version (site footer, admin service panel, `/api/v1/instance/info`).
 
+## 2026.12.2
+
+### Before you upgrade
+- An account with a security key is now asked for it after its password. Tell
+  people who have a single key to add a second one first, and to remove a key they
+  no longer have. Staff can remove a lost key with "Disable 2FA" on the user's page
+  in the admin panel (#421).
+- The database is migrated on the way. Back it up first.
+
+### Security
+- Signing in with a password asks for the security key if the account has one.
+  Before, the password was enough unless an authenticator app was on too (#421).
+- The limit of 10 wrong two-factor codes in 15 minutes also covers unlocking the
+  admin panel and turning two-factor on or off (#420).
+- That limit, and the block on using a code twice, hold while Valkey is away
+  (#419).
+
+### Reliability
+- Security keys work while Valkey is away, for signing in and for unlocking the
+  admin panel (#421).
+
+### Accounts
+- Signing in with a security key takes a username as well as an email (#421).
+- The security settings show a message instead of a raw code when a two-factor
+  code is refused (#420).
+
 ## 2026.12.1
 
 Upgrade as usual; there is no database migration.
