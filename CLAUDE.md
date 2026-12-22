@@ -13,6 +13,7 @@ admin panel — env vars are for infrastructure only, and there are no hardcoded
 
 - `backend/` — Elixir/Phoenix JSON API + the full ActivityPub federation stack (no LiveView UI)
 - `frontend/` — SvelteKit web app (Svelte 5 runes), a Mastodon-compatible REST client
+- `push-relay/` — a small Go service that passes Web Push on to Apple, for iPhone apps; servers don't run it
 - infra — `caddy-conf/Caddyfile` + `caddy/` (Coraza WAF image), `crowdsec/`, `docker/`,
   `docker-compose*.yml`, `federation-test/`. The Caddyfile is mounted as a **directory**
   (`./caddy-conf:/etc/caddy/conf`), never as a single file — Docker binds a single-file mount
@@ -134,7 +135,7 @@ Two OTP trees under `backend/lib/`:
 
 Live events (SSE feeds, WebSocket DMs) go through Phoenix PubSub, and through plain **NATS** to
 other nodes (`Hybridsocial.Streaming`). Nothing there is stored: work that must survive a restart
-is queued in Postgres, such as `federation_deliveries` (`Federation.DeliveryWorker`) and
+is queued in Postgres, such as `push_deliveries` (`Push.DeliveryWorker`), `federation_deliveries` (`Federation.DeliveryWorker`) and
 `federation_inbox` (`Federation.InboxWorker`).
 
 **Periodic jobs — there is no Oban/cron.** Recurring work is a set of bare **self-ticking

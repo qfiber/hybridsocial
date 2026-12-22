@@ -343,6 +343,7 @@ defmodule Hybridsocial.Config.Registry do
     {:monetization, :premium, "ads_enabled", :boolean, false, []},
 
     # --- Integrations --------------------------------------------------------
+    {:integrations, :notifications, "push_enabled", :boolean, true, []},
     {:integrations, :notifications, "notification_channels", :string, "push", max_length: 100},
     {:integrations, :notifications, "notification_from_email", :string, "notifications@localhost",
      max_length: 254},

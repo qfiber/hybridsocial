@@ -224,6 +224,9 @@ jobs:
           # WAF rebuild no longer needs the source on the host.
           - name: caddy
             context: caddy/
+          # Passes Web Push on to Apple. Its tests run in the build.
+          - name: push-relay
+            context: push-relay/
 
     steps:
       - name: Checkout code

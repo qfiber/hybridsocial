@@ -12,6 +12,7 @@ export interface InstanceDetails {
   build?: { sha?: string; date?: string };
   translation_enabled?: boolean;
   everyone_mention_enabled?: boolean;
+  push_enabled?: boolean;
 }
 
 let details: Promise<InstanceDetails> | null = null;

@@ -141,6 +141,7 @@ const PUSH_TEXT = {
     quote: ['{name} اقتبس منشورك', 'اقتُبس منشورك'],
     reply: ['{name} ردّ على منشورك', 'لديك ردّ جديد'],
     mention: ['{name} أشار إليك', 'أُشير إليك في منشور'],
+    direct_message: ['{name} أرسل إليك رسالة', 'لديك رسالة جديدة'],
     mention_everyone: ['{name} أشار إلى كل المتابِعين', 'أشار حساب تتابعه إلى الكل في منشور'],
     poll_ended: ['انتهى استطلاع', 'انتهى استطلاع شاركت فيه'],
     group_invite: ['{name} دعاك إلى مجموعة', 'دُعيت للانضمام إلى مجموعة'],
@@ -273,6 +274,8 @@ self.addEventListener('push', (event) => {
         icon: (brand && brand.icon_url) || '/icons/icon-192.png',
         badge: '/icons/badge-96.png',
         tag: data.tag || 'default',
+        // Messages of one conversation share a tag; each should still be heard.
+        renotify: !!(data.data && data.data.type === 'direct_message'),
         data: data.data || {},
         vibrate: [200, 100, 200],
         actions: [

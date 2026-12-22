@@ -388,6 +388,19 @@ export function sendTestEmail(to: string): Promise<void> {
   return api.post('/api/v1/admin/email/test', { to });
 }
 
+export interface PushTestDevice {
+  service: string;
+  status:
+    | 'accepted'
+    | 'removed'
+    | 'failed';
+  detail: string | null;
+}
+
+export function sendTestPush(): Promise<{ devices: PushTestDevice[] }> {
+  return api.post('/api/v1/admin/push/test');
+}
+
 // Post translation
 export function getTranslationConfig(): Promise<TranslationConfig> {
   return api.get('/api/v1/admin/translation');

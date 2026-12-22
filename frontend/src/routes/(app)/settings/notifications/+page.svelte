@@ -25,11 +25,13 @@
   // Types a member can receive (Preference @valid_types minus staff-only
   // report/admin, which are #319).
   const groups = [
-    { titleKey: 'settings.notif_group_people', types: ['follow', 'follow_request', 'mention', 'mention_everyone', 'reply', 'quote'] },
+    { titleKey: 'settings.notif_group_people', types: ['follow', 'follow_request', 'mention', 'mention_everyone', 'direct_message', 'reply', 'quote'] },
     { titleKey: 'settings.notif_group_engagement', types: ['reaction', 'boost', 'poll_ended'] },
     { titleKey: 'settings.notif_group_communities', types: ['group_invite', 'group_application', 'page_invite'] },
   ];
   const channels: Channel[] = ['in_app', 'email', 'push'];
+  // Messages have a page and an unread count of their own.
+  const channelsFor = (type: string): Channel[] => (type === 'direct_message' ? ['push'] : channels);
 
   // Staff email alerts (#319). The server includes these only for staff, so
   // their presence is the gate; they are email-only.
@@ -110,7 +112,7 @@
             {@const name = $t(`settings.notif_${type}`)}
             <SettingRow label={name} help={$t(`settings.notif_${type}_desc`)}>
               <div class="channel-switches" role="group" aria-label={name}>
-                {#each channels as ch (ch)}
+                {#each channelsFor(type) as ch (ch)}
                   <div class="channel">
                     <label class="channel-name" for={`n-${type}-${ch}`}>{$t(`settings.notif_channel_${ch}`)}</label>
                     <Toggle
