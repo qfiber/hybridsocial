@@ -195,8 +195,7 @@
     };
   });
 
-  // The header avatar dropdown (the old logout home) is hidden on mobile,
-  // so the More sheet carries logout now — separated from nav links.
+  // Also in the header's avatar menu, which has the account switcher.
   async function handleLogout() {
     try {
       await logout();

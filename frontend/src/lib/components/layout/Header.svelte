@@ -614,6 +614,15 @@
     color: var(--color-text-tertiary);
   }
 
+  /* It signs the account out: hard to hit by mistake with a finger. */
+  @media (pointer: coarse) {
+    .acct-row .acct-forget {
+      justify-content: center;
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+
   .acct-row .acct-forget:hover {
     color: var(--color-danger);
     background: transparent;
