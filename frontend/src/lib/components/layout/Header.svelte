@@ -2,7 +2,7 @@
   import { goto } from '$app/navigation';
   import Avatar from '$lib/components/ui/Avatar.svelte';
   import Dropdown from '$lib/components/ui/Dropdown.svelte';
-  import { currentUser, isLoggedIn, logout } from '$lib/stores/auth.js';
+  import { currentUser, isLoggedIn, logout, switchTo } from '$lib/stores/auth.js';
   import NotificationsBell from '$lib/components/notification/NotificationsBell.svelte';
   import { dmUnreadTotal } from '$lib/stores/dm-unread.js';
   import { addToast } from '$lib/stores/toast.js';
@@ -10,7 +10,10 @@
   import { themeStore, resolvedMode } from '$lib/stores/theme.js';
   import { preferencesStore, updatePreferences } from '$lib/stores/preferences.js';
   import { instanceName } from '$lib/stores/instance.js';
-  import { knownAccounts, forgetAccount } from '$lib/stores/known-accounts.js';
+  import { knownAccounts, forgetAccount, type KnownAccount } from '$lib/stores/known-accounts.js';
+  import { forgetAccount as endAccountSession } from '$lib/api/auth.js';
+  import { ApiError } from '$lib/api/client.js';
+  import { syncPushSubscription, unsubscribeFromPush } from '$lib/utils/push.js';
   import { t } from '$lib/stores/i18n.js';
 
   let user: Identity | null = $state(null);
@@ -26,8 +29,7 @@
   dmUnreadTotal.subscribe((v) => (dmCount = v));
 
   // Other accounts this browser has signed in as (current one excluded) — for
-  // the switcher. Switching routes through /login pre-filled, since sessions
-  // are httpOnly cookies and can't be held for more than one account at once.
+  // the switcher.
   let otherAccounts = $derived($knownAccounts.filter((a) => a.handle !== user?.handle));
 
   function handleSearch(e: Event) {
@@ -100,6 +102,36 @@
   async function handleLogout() {
     try {
       await logout();
+    } catch {
+      addToast($t('auth.logout_failed'), 'error');
+    }
+  }
+
+  let switching = $state(false);
+
+  async function handleSwitch(acct: KnownAccount) {
+    if (switching) return;
+    switching = true;
+    try {
+      await switchTo(acct.id);
+    } catch (err) {
+      switching = false;
+      if (err instanceof ApiError && err.status === 401) {
+        // Its session has ended: sign in again.
+        goto(`/login?handle=${encodeURIComponent(acct.handle)}`);
+      } else {
+        addToast($t('header.switch_failed'), 'error');
+      }
+    }
+  }
+
+  async function handleForget(acct: KnownAccount) {
+    try {
+      if (acct.id) await endAccountSession(acct.id);
+      forgetAccount(acct.handle);
+      // A new push address, as the removed account still has the old one.
+      await unsubscribeFromPush();
+      await syncPushSubscription();
     } catch {
       addToast($t('auth.logout_failed'), 'error');
     }
@@ -233,19 +265,19 @@
           <div class="dropdown-divider"></div>
           {#each otherAccounts as acct (acct.handle)}
             <div class="acct-row">
-              <a class="acct-switch" href="/login?handle={encodeURIComponent(acct.handle)}">
+              <button type="button" class="acct-switch" disabled={switching} onclick={() => handleSwitch(acct)}>
                 <Avatar src={acct.avatar_url} name={acct.display_name} size="sm" />
                 <span class="acct-text">
                   <span class="acct-name">{acct.display_name}</span>
                   <span class="acct-handle">@{acct.handle}</span>
                 </span>
-              </a>
+              </button>
               <button
                 type="button"
                 class="acct-forget"
                 title={$t('header.remove_account')}
                 aria-label={$t('header.remove_account_aria', { handle: acct.handle })}
-                onclick={(e) => { e.stopPropagation(); forgetAccount(acct.handle); }}
+                onclick={(e) => { e.stopPropagation(); handleForget(acct); }}
               >
                 <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="4" x2="16" y2="16"/><line x1="16" y1="4" x2="4" y2="16"/></svg>
               </button>

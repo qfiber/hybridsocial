@@ -113,6 +113,9 @@ defmodule HybridsocialWeb.Router do
 
     # Signing out has to work after the access token has expired.
     post "/logout", AuthController, :logout
+    # The other accounts signed in to in this browser, each with its own cookie.
+    post "/accounts/:id/switch", AuthController, :switch_account
+    delete "/accounts/:id", AuthController, :forget_account
     # With an emailed token, or signed in with the current password.
     post "/password/change", AuthController, :password_change
   end

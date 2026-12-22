@@ -1,7 +1,7 @@
 import { writable, derived, get } from 'svelte/store';
 import { api, ApiError } from '$lib/api/client.js';
 import { initializeI18n } from './i18n.js';
-import { getCurrentUser } from '$lib/api/auth.js';
+import { getCurrentUser, logout as endSession, switchAccount } from '$lib/api/auth.js';
 import type { Identity } from '$lib/api/types.js';
 import { browser } from '$app/environment';
 
@@ -114,10 +114,63 @@ function attachVisibilityListener(): void {
   });
 }
 
+// ---- Several accounts ----
+
+const ACTIVE_KEY = 'hs-active-account';
+const DRAFT_KEY = 'hs_post_draft';
+
+// Every tab shares the cookies. After a switch in one, the others would show
+// one account and act as another, so they reload.
+function announceActive(id: string): void {
+  try {
+    localStorage.setItem(ACTIVE_KEY, id);
+  } catch { /* storage unavailable */ }
+}
+
+if (browser) {
+  window.addEventListener('storage', (e) => {
+    const user = get(authStore).user;
+    if (e.key === ACTIVE_KEY && e.newValue && user && e.newValue !== user.id) {
+      window.location.reload();
+    }
+  });
+}
+
+/** Puts away one account's unsent draft and brings back the other's. */
+export function swapDrafts(from: string, to: string): void {
+  if (from === to) return;
+  try {
+    const mine = localStorage.getItem(DRAFT_KEY);
+    const theirs = localStorage.getItem(`${DRAFT_KEY}:${to}`);
+    if (mine) localStorage.setItem(`${DRAFT_KEY}:${from}`, mine);
+    localStorage.removeItem(DRAFT_KEY);
+    localStorage.removeItem(`${DRAFT_KEY}:${to}`);
+    if (theirs) localStorage.setItem(DRAFT_KEY, theirs);
+    localStorage.removeItem('hs:seen_posts');
+  } catch { /* storage unavailable */ }
+}
+
+/** Continue as another account signed in here. Throws a 401 when it no longer is. */
+export async function switchTo(id: string): Promise<void> {
+  const from = get(authStore).user?.id;
+  // Waits for a refresh already under way, which would undo the switch.
+  if (from) await api.refresh();
+  await continueAs(id, from);
+}
+
+async function continueAs(id: string, from?: string): Promise<void> {
+  await switchAccount(id);
+  if (from) swapDrafts(from, id);
+  announceActive(id);
+  // A full load, so that nothing the stores hold reaches the next account.
+  window.location.href = '/home';
+}
+
 // ---- Public API ----
 
 export function setUser(user: Identity): void {
   authStore.update((s) => ({ ...s, user }));
+  announceActive(user.id);
   // Remember freshly-authenticated accounts too (login calls setUser directly,
   // not initAuth). Upsert is idempotent; fire-and-forget.
   import('$lib/stores/known-accounts.js')
@@ -142,7 +195,8 @@ export function clearAuth(): void {
 }
 
 /**
- * Sign out of this browser. Throws when the server couldn't be told: the
+ * Sign out of the current account, and continue as another one that is signed
+ * in here, so that it isn't left open unseen. Throws when the server couldn't be told: the
  * session is still open then, and the person has to know.
  */
 export async function logout(): Promise<void> {
@@ -150,10 +204,17 @@ export async function logout(): Promise<void> {
   const { unsubscribeFromPush } = await import('$lib/utils/push.js');
   await unsubscribeFromPush();
 
-  await api.post('/api/v1/auth/logout');
+  const { other_accounts = [] } = await endSession();
 
-  localStorage.removeItem('hs_post_draft');
+  localStorage.removeItem(DRAFT_KEY);
   localStorage.removeItem('hs:seen_posts');
+
+  for (const id of other_accounts) {
+    try {
+      return await continueAs(id);
+    } catch { /* that session has ended too */ }
+  }
+
   // A full load, so that nothing the stores hold reaches the next account.
   window.location.href = '/login';
 }
@@ -215,11 +276,11 @@ async function start(): Promise<void> {
       loading: false,
       initialized: true
     }));
+    announceActive(user.id);
     scheduleRefresh(DEFAULT_ACCESS_TTL_SECONDS);
     attachVisibilityListener();
 
-    // Remember this account for the header's quick-switch menu. Frontend-only
-    // list, no tokens stored — switching still re-authenticates via /login.
+    // Remember this account for the header's quick-switch menu. No tokens here.
     try {
       const { rememberAccount } = await import('$lib/stores/known-accounts.js');
       rememberAccount(user);

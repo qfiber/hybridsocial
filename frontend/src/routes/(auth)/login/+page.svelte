@@ -2,7 +2,7 @@
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import { api, ApiError } from '$lib/api/client.js';
-  import { setUser, currentUser } from '$lib/stores/auth.js';
+  import { setUser, currentUser, swapDrafts } from '$lib/stores/auth.js';
   import { getCurrentUser } from '$lib/api/auth.js';
   import Avatar from '$lib/components/ui/Avatar.svelte';
   import { syncPushSubscription } from '$lib/utils/push.js';
@@ -111,6 +111,23 @@
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   }
 
+  // Signed in: the response set the cookies.
+  async function enter() {
+    const previous = $currentUser;
+    try {
+      const user = await getCurrentUser();
+      setUser(user);
+      if (previous) swapDrafts(previous.id, user.id);
+    } catch {}
+    if (previous) {
+      // Another account was open: a full load clears what the stores hold of it.
+      window.location.href = nextPath;
+      return;
+    }
+    syncPushSubscription();
+    await goto(nextPath);
+  }
+
   async function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
     error = '';
@@ -130,13 +147,7 @@
 
         if (result.access_token) {
           if (countdownInterval) clearInterval(countdownInterval);
-          // Cookies set by response — just fetch user and redirect
-          try {
-            const user = await getCurrentUser();
-            setUser(user);
-          } catch {}
-          syncPushSubscription();
-          await goto(nextPath);
+          await enter();
         }
       } else {
         const body: Record<string, unknown> = { email, password, ...(await powFields()) };
@@ -161,13 +172,7 @@
         }
 
         if (result.access_token) {
-          // Cookies set by response — just fetch user and redirect
-          try {
-            const user = await getCurrentUser();
-            setUser(user);
-          } catch {}
-          syncPushSubscription();
-          await goto(nextPath);
+          await enter();
         }
       }
     } catch (err) {
@@ -268,11 +273,7 @@
       });
 
       if (result.access_token) {
-        // Cookies set by response — just fetch user and redirect
-        const user = await getCurrentUser();
-        setUser(user);
-        syncPushSubscription();
-        goto(nextPath);
+        await enter();
       }
     } catch (e) {
       passkeyStep = 'email';

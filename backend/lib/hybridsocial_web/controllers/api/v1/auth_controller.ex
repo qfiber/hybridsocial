@@ -9,6 +9,10 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
   # The website's prompt gives 60 seconds; this leaves room for slower clients.
   @otp_token_max_age 300
 
+  # Refresh token of another account signed in in this browser, one cookie each.
+  @parked_cookie "hs_account_"
+  @parked_path "/api/v1/auth"
+
   def register(conn, params) do
     case Accounts.register_user(params) do
       # Answered like a new account, so that signing up doesn't tell who has one.
@@ -257,7 +261,34 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
     conn
     |> clear_auth_cookies()
     |> put_status(:ok)
-    |> json(%{message: "auth.logged_out"})
+    |> json(%{message: "auth.logged_out", other_accounts: parked_accounts(conn)})
+  end
+
+  @doc """
+  POST /api/v1/auth/accounts/:id/switch: continue as another account that is
+  signed in in this browser. The current one stays signed in.
+  """
+  def switch_account(conn, %{"id" => id}) do
+    with token when is_binary(token) <- conn.req_cookies[@parked_cookie <> id],
+         {:ok, %{identity_id: ^id} = tokens} <- Auth.refresh(token, get_session_info(conn)) do
+      conn
+      |> set_auth_cookies(tokens)
+      |> json(%{identity_id: id, expires_in: tokens.expires_in})
+    else
+      _ -> conn |> put_status(:unauthorized) |> json(%{error: "auth.invalid_refresh_token"})
+    end
+  end
+
+  @doc "DELETE /api/v1/auth/accounts/:id: sign another account out of this browser."
+  def forget_account(conn, %{"id" => id}) do
+    case conn.req_cookies[@parked_cookie <> id] do
+      nil ->
+        send_resp(conn, :no_content, "")
+
+      token ->
+        Auth.logout_refresh(token)
+        conn |> unpark(id) |> send_resp(:no_content, "")
+    end
   end
 
   def confirm(conn, %{"token" => token}) do
@@ -814,6 +845,8 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
     refresh_ttl = Hybridsocial.Auth.Token.refresh_token_ttl()
 
     conn
+    |> park_current_session(tokens.identity_id)
+    |> unpark(tokens.identity_id)
     |> put_resp_cookie("hs_access", access_token,
       http_only: true,
       secure: secure,
@@ -828,6 +861,39 @@ defmodule HybridsocialWeb.Api.V1.AuthController do
       path: "/",
       max_age: refresh_ttl
     )
+  end
+
+  # Another account was signed in: keep its session, so that people can switch back.
+  defp park_current_session(conn, new_identity_id) do
+    conn = Plug.Conn.fetch_cookies(conn)
+
+    with token when is_binary(token) <- conn.req_cookies["hs_refresh"],
+         id when is_binary(id) and id != new_identity_id <- Auth.refresh_token_owner(token) do
+      put_resp_cookie(conn, @parked_cookie <> id, token,
+        http_only: true,
+        secure: conn.scheme == :https,
+        same_site: "Lax",
+        path: @parked_path,
+        max_age: Hybridsocial.Auth.Token.refresh_token_ttl()
+      )
+    else
+      _ -> conn
+    end
+  end
+
+  defp unpark(conn, id) do
+    if Map.has_key?(conn.req_cookies, @parked_cookie <> id) do
+      delete_resp_cookie(conn, @parked_cookie <> id,
+        path: @parked_path,
+        secure: conn.scheme == :https
+      )
+    else
+      conn
+    end
+  end
+
+  defp parked_accounts(conn) do
+    for {@parked_cookie <> id, _token} <- conn.req_cookies, do: id
   end
 
   defp clear_auth_cookies(conn) do

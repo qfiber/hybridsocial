@@ -3,9 +3,9 @@ import { browser } from '$app/environment';
 
 // A lightweight, frontend-only record of accounts this browser has signed in
 // as, powering the account switcher in the header menu. It deliberately stores
-// NO tokens — sessions live in httpOnly cookies, so switching still routes
-// through the login page (pre-filled). This just remembers who you are, so the
-// menu can offer "switch to @other" / "add another account".
+// NO tokens: each account's session is in an httpOnly cookie, which the server
+// swaps (`switchTo` in auth.ts). This just remembers who you are, so the menu
+// can offer "switch to @other" / "add another account".
 export interface KnownAccount {
   id: string;
   handle: string;

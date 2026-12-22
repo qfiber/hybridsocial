@@ -327,6 +327,7 @@
   "header.remove_account": "Remove from this list",
   "header.remove_account_aria": "Remove @{handle} from this list",
   "header.add_account": "Add another account",
+  "header.switch_failed": "Could not switch accounts. Check your connection and try again.",
   "discover.title": "Discover",
   "discover.trending": "Trending",
   "discover.people_talking.one": "{num} person talking",
