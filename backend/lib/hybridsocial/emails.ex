@@ -448,7 +448,7 @@ defmodule Hybridsocial.Emails do
   # Deduped via an atomic cache counter so a burst of emails spawns one job;
   # the lock expires so a failed derivation is retried on a later email.
   defp self_heal_email_logo(logo_url) do
-    if Hybridsocial.Cache.increment("email_logo_selfheal", 600) == 1 do
+    if Hybridsocial.Cache.increment("email_logo_selfheal", 600) == {:ok, 1} do
       Task.Supervisor.start_child(Hybridsocial.TaskSupervisor, fn ->
         case Hybridsocial.Media.EmailLogo.derive_from_url(logo_url) do
           {:ok, url} -> Hybridsocial.Config.set("email_logo_url", url)
