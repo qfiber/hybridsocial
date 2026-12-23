@@ -2,7 +2,7 @@ defmodule Hybridsocial.Federation.ActivityBuilderTest do
   use Hybridsocial.DataCase, async: true
 
   alias Hybridsocial.Federation.ActivityBuilder
-  alias Hybridsocial.Social.Posts
+  alias Hybridsocial.Social.{Post, Posts}
 
   @public "https://www.w3.org/ns/activitystreams#Public"
 
@@ -131,6 +131,90 @@ defmodule Hybridsocial.Federation.ActivityBuilderTest do
 
       note = activity["object"]
       assert note["inReplyTo"] == "http://localhost:4002/posts/#{parent.id}"
+    end
+  end
+
+  describe "followers-only posts" do
+    test "are addressed to the followers URL in the author's actor document" do
+      # An account imported from another server software keeps its old URLs.
+      author =
+        create_user("imported", "imported@example.com")
+        |> Ecto.Changeset.change(
+          ap_actor_url: "http://localhost:4002/users/imported",
+          followers_url: "http://localhost:4002/users/imported/followers"
+        )
+        |> Hybridsocial.Repo.update!()
+
+      remote =
+        Hybridsocial.Repo.insert!(%Hybridsocial.Accounts.Identity{
+          type: "user",
+          handle: "remote_follower",
+          is_local: false,
+          ap_actor_url: "https://remote.example/users/f",
+          inbox_url: "https://remote.example/users/f/inbox"
+        })
+
+      Hybridsocial.Repo.insert!(%Hybridsocial.Social.Follow{
+        follower_id: remote.id,
+        followee_id: author.id,
+        status: :accepted
+      })
+
+      {:ok, post} =
+        Posts.create_post(author.id, %{"content" => "Hi", "visibility" => "followers"})
+
+      activity = post |> Hybridsocial.Repo.preload(:identity) |> ActivityBuilder.build_create()
+
+      actor = Hybridsocial.Federation.ActorSerializer.to_ap(author)
+      assert activity["to"] == [actor["followers"]]
+      assert actor["followers"] == author.followers_url
+
+      assert Hybridsocial.Federation.Publisher.determine_recipients(activity, author) ==
+               ["https://remote.example/users/f/inbox"]
+    end
+  end
+
+  describe "replies" do
+    test "mention the author of the parent post, once" do
+      parent_author = create_user("replied_to", "replied_to@example.com")
+      replier = create_user("replier", "replier@example.com")
+      {:ok, parent} = Posts.create_post(parent_author.id, %{"content" => "Hello"})
+
+      for text <- ["No handle here", "Hi @replied_to"] do
+        {:ok, reply} =
+          Posts.create_post(replier.id, %{"content" => text, "parent_id" => parent.id})
+
+        note = reply |> Hybridsocial.Repo.preload(:identity) |> ActivityBuilder.build_note()
+
+        assert [%{"type" => "Mention", "href" => href}] = note["tag"]
+        assert href == parent_author.ap_actor_url
+      end
+    end
+
+    test "name a remote author by their address" do
+      remote =
+        Hybridsocial.Repo.insert!(%Hybridsocial.Accounts.Identity{
+          type: "user",
+          handle: "alice_remotee_1a2b3c",
+          is_local: false,
+          ap_actor_url: "https://remote.example/users/alice"
+        })
+
+      replier = create_user("replier2", "replier2@example.com")
+      parent = Hybridsocial.Repo.insert!(%Post{identity_id: remote.id, content: "Hello"})
+      {:ok, reply} = Posts.create_post(replier.id, %{"content" => "Hi", "parent_id" => parent.id})
+      note = reply |> Hybridsocial.Repo.preload(:identity) |> ActivityBuilder.build_note()
+
+      assert [%{"type" => "Mention", "name" => "@alice@remote.example"}] = note["tag"]
+    end
+
+    test "to oneself mention nobody" do
+      author = create_user("selfreply", "selfreply@example.com")
+      {:ok, parent} = Posts.create_post(author.id, %{"content" => "One"})
+      {:ok, reply} = Posts.create_post(author.id, %{"content" => "Two", "parent_id" => parent.id})
+      note = reply |> Hybridsocial.Repo.preload(:identity) |> ActivityBuilder.build_note()
+
+      assert note["tag"] == []
     end
   end
 

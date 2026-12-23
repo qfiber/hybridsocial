@@ -573,20 +573,21 @@ defmodule Hybridsocial.Federation.ActivityBuilder do
     "tag:#{host},2026:objectId=#{root_id}:objectType=Conversation"
   end
 
-  defp parent_author_ap_url(%{parent_id: parent_id}) when is_binary(parent_id) do
-    case Hybridsocial.Repo.get(Hybridsocial.Social.Post, parent_id) do
-      %{identity_id: parent_identity_id} ->
-        case Hybridsocial.Repo.get(Hybridsocial.Accounts.Identity, parent_identity_id) do
-          %{ap_actor_url: ap_url} when is_binary(ap_url) -> ap_url
-          _ -> nil
-        end
-
-      _ ->
-        nil
+  defp parent_author_ap_url(post) do
+    case parent_author(post) do
+      %{ap_actor_url: ap_url} when is_binary(ap_url) -> ap_url
+      _ -> nil
     end
   end
 
-  defp parent_author_ap_url(_), do: nil
+  defp parent_author(%{parent_id: parent_id}) when is_binary(parent_id) do
+    case Hybridsocial.Repo.get(Hybridsocial.Social.Post, parent_id) do
+      %{identity_id: id} -> Hybridsocial.Repo.get(Hybridsocial.Accounts.Identity, id)
+      _ -> nil
+    end
+  end
+
+  defp parent_author(_), do: nil
 
   defp build_in_reply_to(%{parent_ap_id: ap_id}) when is_binary(ap_id), do: ap_id
 
@@ -600,9 +601,26 @@ defmodule Hybridsocial.Federation.ActivityBuilder do
 
   defp build_tags(post) do
     hashtag_tags = extract_hashtags(post.content)
-    mention_tags = extract_mentions(post.content)
+
+    mention_tags =
+      Enum.uniq_by(extract_mentions(post.content) ++ reply_mention(post), & &1["href"])
+
     emoji_tags = build_emoji_tags(post.content)
     hashtag_tags ++ mention_tags ++ emoji_tags
+  end
+
+  # Mastodon only notifies people named in a Mention tag: without one, whoever
+  # is replied to never hears about it unless the text happens to @ them.
+  defp reply_mention(%{identity_id: author_id} = post) do
+    case parent_author(post) do
+      %{id: id, ap_actor_url: url} = parent when is_binary(url) and id != author_id ->
+        handle = if parent.is_local, do: parent.handle, else: Path.basename(url)
+        name = mention_name(handle, URI.parse(url).host)
+        [%{"type" => "Mention", "href" => url, "name" => name}]
+
+      _ ->
+        []
+    end
   end
 
   defp extract_hashtags(nil), do: []
@@ -768,9 +786,8 @@ defmodule Hybridsocial.Federation.ActivityBuilder do
     "#{base_url()}/post/#{post_id}"
   end
 
-  defp followers_url(identity) do
-    "#{base_url()}/actors/#{identity.id}/followers"
-  end
+  defp followers_url(identity),
+    do: Hybridsocial.Federation.ActorSerializer.followers_url(identity)
 
   defp base_url do
     HybridsocialWeb.Endpoint.url()

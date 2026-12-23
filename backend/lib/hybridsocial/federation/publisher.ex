@@ -583,7 +583,7 @@ defmodule Hybridsocial.Federation.Publisher do
   end
 
   defp followers_collection?(url, identity) do
-    url == "#{HybridsocialWeb.Endpoint.url()}/actors/#{identity.id}/followers"
+    url == Hybridsocial.Federation.ActorSerializer.followers_url(identity)
   end
 
   defp local_url?(url), do: Hybridsocial.Federation.LocalUrl.local_url?(url)

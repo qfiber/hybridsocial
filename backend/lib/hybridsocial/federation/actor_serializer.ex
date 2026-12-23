@@ -35,7 +35,7 @@ defmodule Hybridsocial.Federation.ActorSerializer do
       "discoverable" => Map.get(identity, :discoverable, true),
       "inbox" => identity.inbox_url || "#{actor_url}/inbox",
       "outbox" => identity.outbox_url || "#{actor_url}/outbox",
-      "followers" => identity.followers_url || "#{actor_url}/followers",
+      "followers" => followers_url(identity),
       "following" => identity.following_url || "#{actor_url}/following",
       "featured" => identity.featured_url || "#{actor_url}/collections/featured",
       "url" => actor_url,
@@ -56,6 +56,15 @@ defmodule Hybridsocial.Federation.ActorSerializer do
     |> maybe_add_image(identity)
     |> maybe_add_moved_to(identity)
     |> maybe_add_also_known_as(identity)
+  end
+
+  @doc """
+  The followers collection in the actor document. Activities must address this
+  exact URL, or other servers don't recognise a post as followers-only.
+  """
+  def followers_url(identity) do
+    identity.followers_url ||
+      "#{identity.ap_actor_url || "#{HybridsocialWeb.Endpoint.url()}/actors/#{identity.id}"}/followers"
   end
 
   defp actor_type("organization"), do: "Organization"
