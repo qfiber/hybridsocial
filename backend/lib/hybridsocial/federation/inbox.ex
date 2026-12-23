@@ -7,7 +7,6 @@ defmodule Hybridsocial.Federation.Inbox do
   import Ecto.Query
 
   alias Hybridsocial.Repo
-  alias Hybridsocial.Accounts
   alias Hybridsocial.Accounts.Identity
   alias Hybridsocial.Media.MediaFile
   alias Hybridsocial.Social
@@ -1123,18 +1122,10 @@ defmodule Hybridsocial.Federation.Inbox do
 
   defp resolve_reported_identity(ap_id) do
     # Try local first, then remote
-    case extract_local_identity_id(ap_id) do
-      nil ->
-        case Repo.one(from(i in Identity, where: i.ap_actor_url == ^ap_id)) do
-          nil -> {:error, :reported_identity_not_found}
-          identity -> {:ok, identity}
-        end
-
-      id ->
-        case Accounts.get_identity(id) do
-          nil -> {:error, :reported_identity_not_found}
-          identity -> {:ok, identity}
-        end
+    case LocalUrl.get_local_actor(ap_id) ||
+           Repo.one(from(i in Identity, where: i.ap_actor_url == ^ap_id)) do
+      nil -> {:error, :reported_identity_not_found}
+      identity -> {:ok, identity}
     end
   end
 
@@ -1175,24 +1166,9 @@ defmodule Hybridsocial.Federation.Inbox do
   # --- Helper functions ---
 
   defp resolve_local_identity(ap_id) when is_binary(ap_id) do
-    case extract_local_identity_id(ap_id) do
-      nil ->
-        {:error, :not_local_actor}
-
-      id ->
-        case Accounts.get_identity(id) do
-          nil -> {:error, :identity_not_found}
-          identity -> {:ok, identity}
-        end
-    end
-  end
-
-  defp extract_local_identity_id(ap_id) do
-    base = HybridsocialWeb.Endpoint.url()
-
-    case String.replace_prefix(ap_id, "#{base}/actors/", "") do
-      ^ap_id -> nil
-      id -> id
+    case LocalUrl.get_local_actor(ap_id) do
+      nil -> {:error, :not_local_actor}
+      identity -> {:ok, identity}
     end
   end
 
@@ -1731,20 +1707,26 @@ defmodule Hybridsocial.Federation.Inbox do
   defp normalize_object_id(id) when is_binary(id), do: id
   defp normalize_object_id(_), do: nil
 
-  # Peers echo our Follow back, with whose it was. Some send only its id.
+  # Peers echo our Follow back, with whose it was. Some send only its id,
+  # which has the follower's in it (`ActivityBuilder.build_follow/2`).
   defp follow_actor(%{"actor" => actor}), do: normalize_object_id(actor)
-  defp follow_actor(_), do: nil
+
+  defp follow_actor(object) do
+    with id when is_binary(id) <- normalize_object_id(object),
+         [follower_id, "follow" | _] <-
+           id
+           |> String.replace_prefix(LocalUrl.base_url() <> "/activities/", "")
+           |> String.split("/") do
+      LocalUrl.actor_prefix() <> follower_id
+    else
+      _ -> nil
+    end
+  end
 
   defp find_pending_follow(%{"id" => _follow_ap_id}, follower_ap_id, followee_id) do
-    by_follower =
-      with true <- is_binary(follower_ap_id),
-           {:ok, %{id: id}} <- resolve_local_identity(follower_ap_id) do
-        dynamic([f], f.follower_id == ^id)
-      else
-        _ -> true
-      end
+    # Never guess whose follow it is: a Reject would end someone else's.
+    follower = LocalUrl.get_local_actor(follower_ap_id)
 
-    # Find the most recent follow row for this (follower, followee).
     # We accept BOTH `:pending` (manual-approval flow) and `:accepted`
     # (auto-accept flow) — the latter happens when our local actor is
     # not locked: we created the follow as already-accepted, then
@@ -1752,12 +1734,13 @@ defmodule Hybridsocial.Federation.Inbox do
     # log `:follow_not_found`. Treating accepted-arrival as a no-op
     # makes the Accept handler idempotent.
     follow =
-      Hybridsocial.Social.Follow
-      |> where([f], f.followee_id == ^followee_id and f.status in [:pending, :accepted])
-      |> where(^by_follower)
-      |> order_by([f], desc: f.inserted_at)
-      |> limit(1)
-      |> Repo.one()
+      follower &&
+        Hybridsocial.Social.Follow
+        |> where([f], f.followee_id == ^followee_id and f.status in [:pending, :accepted])
+        |> where([f], f.follower_id == ^follower.id)
+        |> order_by([f], desc: f.inserted_at)
+        |> limit(1)
+        |> Repo.one()
 
     case follow do
       nil -> {:error, :follow_not_found}
@@ -1878,16 +1861,6 @@ defmodule Hybridsocial.Federation.Inbox do
   defp mention_href(_), do: []
 
   # The href we resolve here is the recipient of a DM Mention — it
-  # must point at one of OUR actors. A fallback by `ap_actor_url`
-  # would also match remote rows (identical URL) and accidentally
-  # deliver the DM into a remote user's local mirror, so we only
-  # accept the local prefix form.
-  defp lookup_local_identity(url) when is_binary(url) do
-    if Hybridsocial.Federation.LocalUrl.local_actor_url?(url) do
-      id = String.replace_prefix(url, Hybridsocial.Federation.LocalUrl.actor_prefix(), "")
-      Repo.get(Identity, id)
-    end
-  end
-
-  defp lookup_local_identity(_), do: nil
+  # must point at one of OUR actors.
+  defp lookup_local_identity(url), do: LocalUrl.get_local_actor(url)
 end

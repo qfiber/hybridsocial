@@ -53,6 +53,33 @@ defmodule Hybridsocial.Federation.LocalUrl do
   @doc "The `{base}/actors/` prefix — lets callers build local actor URLs consistently."
   def actor_prefix, do: base_url() <> "/actors/"
 
+  @doc """
+  The member an actor URL belongs to, or `nil`. Members imported from the old
+  server keep their `/users/:nickname` URL; everyone answers to `/actors/:id`.
+  """
+  def get_local_actor(url) when is_binary(url) do
+    import Ecto.Query
+
+    id =
+      with true <- String.starts_with?(url, actor_prefix()),
+           {:ok, id} <- Ecto.UUID.cast(String.replace_prefix(url, actor_prefix(), "")) do
+        id
+      else
+        _ -> nil
+      end
+
+    by_url = dynamic([i], i.ap_actor_url == ^url)
+    match = if id, do: dynamic([i], i.id == ^id or ^by_url), else: by_url
+
+    Identity
+    |> where([i], i.is_local and is_nil(i.deleted_at))
+    |> where(^match)
+    |> limit(1)
+    |> Hybridsocial.Repo.one()
+  end
+
+  def get_local_actor(_), do: nil
+
   @doc "The instance base URL (scheme + host, no trailing slash)."
   def base_url, do: HybridsocialWeb.Endpoint.url()
 
