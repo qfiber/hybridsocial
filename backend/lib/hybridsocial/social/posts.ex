@@ -1912,7 +1912,7 @@ defmodule Hybridsocial.Social.Posts do
     # client, deleted post, etc.) — never emit an empty page just
     # because the cursor is unrecognised.
     query =
-      case lookup_published_cursor(max_id) do
+      case Keyword.get_lazy(opts, :before, fn -> lookup_published_cursor(max_id) end) do
         nil ->
           query
 
@@ -1987,7 +1987,9 @@ defmodule Hybridsocial.Social.Posts do
         else: Hybridsocial.Feeds.Visibility.apply_suspension_filter(query)
 
     query =
-      case lookup_boost_cursor(identity_id, Keyword.get(opts, :max_id)) do
+      case Keyword.get_lazy(opts, :before, fn ->
+             lookup_boost_cursor(identity_id, Keyword.get(opts, :max_id))
+           end) do
         nil ->
           query
 
@@ -2003,8 +2005,33 @@ defmodule Hybridsocial.Social.Posts do
     |> Hybridsocial.Feeds.Visibility.apply_block_filter(viewer_id)
     |> Hybridsocial.Feeds.Visibility.apply_mute_filter(viewer_id)
     |> Hybridsocial.Feeds.Visibility.apply_post_visibility(viewer_id)
+    |> Hybridsocial.Feeds.Visibility.exclude_locked_for_anonymous(viewer_id)
     |> Repo.all()
     |> Repo.preload([:identity, post: [:identity, :quote]])
+  end
+
+  @doc """
+  An account's posts and boosts together, newest first, as feed entries like
+  Home's. Takes the options of `posts_by_identity/2`; `max_id` is the id of the
+  last entry, a post's or a boost's.
+  """
+  def posts_and_boosts_by_identity(identity_id, opts \\ []) do
+    max_id = Keyword.get(opts, :max_id)
+    before = lookup_published_cursor(max_id) || lookup_boost_cursor(identity_id, max_id)
+    opts = Keyword.put(opts, :before, before)
+
+    # The author's own scheduled posts have no `published_at`, and come first.
+    posts =
+      for p <- posts_by_identity(identity_id, opts),
+          do: %{type: :post, data: p, timestamp: p.published_at || DateTime.utc_now()}
+
+    boosts =
+      for b <- boosts_by_identity(identity_id, opts),
+          do: %{type: :boost, data: b, timestamp: b.inserted_at}
+
+    (posts ++ boosts)
+    |> Enum.sort_by(& &1.timestamp, {:desc, DateTime})
+    |> Enum.take(Keyword.get(opts, :limit, @default_page_size))
   end
 
   defp lookup_boost_cursor(identity_id, id) when is_binary(id) do

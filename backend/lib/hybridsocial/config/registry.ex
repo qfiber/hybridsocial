@@ -201,6 +201,8 @@ defmodule Hybridsocial.Config.Registry do
     {:discovery, :timelines, "default_timeline_algorithm",
      {:enum, ~w(chronological algorithmic trending)}, "chronological", []},
     {:discovery, :timelines, "feed_collapse_author_runs_after", :integer, 2, min: 0, max: 50},
+    {:discovery, :timelines, "home_boost_repeat_hours", :integer, 24,
+     min: 0, max: 720, unit: :hours},
     {:discovery, :timelines, "global_feed_prewarm_enabled", :boolean, true, @adv},
     {:discovery, :timelines, "global_feed_prewarm_interval_seconds", :integer, 30,
      min: 5, unit: :seconds, advanced: true},

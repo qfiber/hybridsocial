@@ -129,6 +129,7 @@ export function getAccountStatuses(accountId: string, params?: {
   exclude_replies?: boolean;
   only_replies?: boolean;
   only_boosts?: boolean;
+  include_boosts?: boolean;
   only_direct?: boolean;
   max_id?: string;
 }): Promise<Post[]> {
@@ -139,6 +140,8 @@ export function getAccountStatuses(accountId: string, params?: {
   // Replies only / boost entries ({type: 'boost', account, post}) only.
   if (params?.only_replies) query.only_replies = 'true';
   if (params?.only_boosts) query.only_boosts = 'true';
+  // Posts and boost entries together.
+  if (params?.include_boosts) query.include_boosts = 'true';
   if (params?.only_direct) query.only_direct = 'true';
   if (params?.cursor) query.max_id = params.cursor;
   if (params?.max_id) query.max_id = params.max_id;

@@ -249,18 +249,38 @@ defmodule HybridsocialWeb.Api.V1.AccountController do
       include_suspended: staff?(viewer_id)
     ]
 
-    posts =
-      Hybridsocial.Social.Posts.posts_by_identity(id, opts)
-      |> then(fn p -> if is_list(p), do: p, else: [] end)
-
     serialized =
-      HybridsocialWeb.Serializers.PostSerializer.serialize_many(posts,
-        current_identity_id: viewer_id
-      )
+      if with_boosts?(conn, params) do
+        id
+        |> Hybridsocial.Social.Posts.posts_and_boosts_by_identity(opts)
+        |> HybridsocialWeb.Serializers.PostSerializer.serialize_entries(
+          current_identity_id: viewer_id
+        )
+      else
+        id
+        |> Hybridsocial.Social.Posts.posts_by_identity(opts)
+        |> HybridsocialWeb.Serializers.PostSerializer.serialize_many(
+          current_identity_id: viewer_id
+        )
+      end
 
     conn
     |> put_status(:ok)
     |> Compat.json(serialized, :statuses)
+  end
+
+  # Mastodon clients get boosts unless they ask not to, as Mastodon does. Our own
+  # clients ask for them, since a boost entry isn't shaped like a post.
+  defp with_boosts?(conn, params) do
+    posts_only? =
+      Enum.any?(~w(only_replies only_media only_direct pinned), &(params[&1] == "true"))
+
+    wanted? =
+      if Compat.mastodon?(conn),
+        do: params["exclude_reblogs"] not in ["true", "1"],
+        else: params["include_boosts"] == "true"
+
+    wanted? and not posts_only?
   end
 
   # --- Social actions ---

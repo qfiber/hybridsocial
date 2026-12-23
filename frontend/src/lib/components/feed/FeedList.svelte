@@ -486,7 +486,7 @@
         {#if boost}
           <div class="boost-label">
             <span class="material-symbols-outlined boost-icon">cached</span>
-            <span><DisplayName name={boost.account?.display_name || boost.account?.handle || 'Someone'} emojis={boost.account?.emojis} /> boosted</span>
+            <span><DisplayName name={boost.account?.display_name || boost.account?.handle || ''} emojis={boost.account?.emojis} /> {$t('feed.boosted')}</span>
           </div>
         {/if}
         {#if detached.has(entry.id)}

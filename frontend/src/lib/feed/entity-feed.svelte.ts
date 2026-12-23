@@ -9,7 +9,7 @@ import type { Post } from '$lib/api/types.js';
  * on top; the pagination plumbing lives here, once.
  *
  * `fetchPage` may return either shape:
- *   - `Post[]` — the engine derives the next cursor from the LAST post's
+ *   - `Post[]` — the engine derives the next cursor from the LAST entry's
  *     id and treats a full page (`>= pageSize`) as "there may be more".
  *   - `{ items, nextCursor }` — the server hands back an explicit cursor
  *     (e.g. bookmarks / lists `next_cursor`); `hasMore` is `nextCursor != null`.
@@ -106,10 +106,9 @@ export function createEntityFeed(
         }
 
         if (Array.isArray(page)) {
-          // Cursor must be a POST id — reach through a boost entry at the
-          // tail so the next page's row-tuple WHERE anchors to a real row.
-          const last: any = items.length > 0 ? items[items.length - 1] : null;
-          cursor = last?.type === 'boost' ? (last.post?.id ?? null) : (last?.id ?? null);
+          // The entry's own id, for a boost too: paging by the boosted post
+          // would jump to that post's age and skip everything in between.
+          cursor = items.at(-1)?.id ?? null;
           hasMore = items.length >= pageSize;
         } else {
           // Server-provided cursor — trust it verbatim for both fields.

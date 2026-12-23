@@ -205,6 +205,75 @@ defmodule Hybridsocial.FeedsTest do
 
       assert length(boost_entries) >= 1
     end
+
+    test "pages on from a boost by when it was boosted, not by the boosted post's age" do
+      [alice, bob, carol] = for n <- ~w(alice bob carol), do: create_user("#{n}_bpage")
+      create_follow(alice, bob)
+      ago = &DateTime.add(DateTime.utc_now(), -&1, :hour)
+
+      at = fn row, hours ->
+        row |> Ecto.Changeset.change(inserted_at: ago.(hours)) |> Repo.update!()
+      end
+
+      old = carol |> create_post() |> at.(100)
+      boost = bob |> create_boost(old) |> at.(1)
+      between = bob |> create_post() |> at.(2)
+
+      assert [%{data: %{id: id}}] = Feeds.home_timeline(alice.id, limit: 1)
+      assert id == boost.id
+      assert [%{data: %{id: id}}] = Feeds.home_timeline(alice.id, max_id: boost.id)
+      assert id == between.id
+    end
+
+    test "shows a post once, however many people boost it, until the window passes" do
+      [alice, bob, dave, muted, carol] =
+        for n <- ~w(alice bob dave muted carol), do: create_user("#{n}_brepeat")
+
+      for followee <- [bob, dave, muted], do: create_follow(alice, followee)
+      Hybridsocial.Social.mute_boosts(alice.id, muted.id)
+
+      at = fn row, hours_ago ->
+        time = DateTime.add(DateTime.utc_now(), -hours_ago, :hour)
+        row |> Ecto.Changeset.change(inserted_at: time) |> Repo.update!()
+      end
+
+      # Boosted twice: the first one stays, and on the next page too. A boost the
+      # viewer can't see doesn't count as the first.
+      twice = carol |> create_post() |> at.(50)
+      _unseen = muted |> create_boost(twice) |> at.(7)
+      first = bob |> create_boost(twice) |> at.(6)
+      _repeat = dave |> create_boost(twice) |> at.(2)
+
+      # By someone the viewer follows, so already there without the boost.
+      own = bob |> create_post() |> at.(5)
+      _repeat = dave |> create_boost(own) |> at.(1)
+
+      # Long ago, so worth showing again.
+      old = bob |> create_post() |> at.(100)
+      again = dave |> create_boost(old) |> at.(3)
+
+      ids = fn opts -> alice.id |> Feeds.home_timeline(opts) |> Enum.map(& &1.data.id) end
+      assert ids.([]) == [again.id, own.id, first.id, old.id]
+      assert ids.(max_id: again.id) == [own.id, first.id, old.id]
+      assert ids.(limit: 2) == [again.id, own.id]
+      assert ids.(limit: 3) == [again.id, own.id, first.id]
+    end
+
+    test "leaves out boosts the viewer muted, and boosts of blocked or muted authors" do
+      [alice, bob, dave, blocked, muted, carol] =
+        for n <- ~w(alice bob dave blocked muted carol), do: create_user("#{n}_bfilter")
+
+      for followee <- [bob, dave], do: create_follow(alice, followee)
+      create_block(alice, blocked)
+      create_mute(alice, muted)
+      Hybridsocial.Social.mute_boosts(alice.id, dave.id)
+
+      for author <- [blocked, muted], do: create_boost(bob, create_post(author))
+      create_boost(dave, create_post(carol))
+      shown = create_boost(bob, create_post(carol))
+
+      assert Feeds.home_timeline(alice.id) |> Enum.map(& &1.data.id) == [shown.id]
+    end
   end
 
   # ---------------------------------------------------------------------------

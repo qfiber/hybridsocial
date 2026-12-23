@@ -44,9 +44,13 @@
       exclude_replies?: boolean;
       only_replies?: boolean;
       only_boosts?: boolean;
+      include_boosts?: boolean;
       only_direct?: boolean;
     } = {};
-    if (activeTab === 'posts') params.exclude_replies = true;
+    if (activeTab === 'posts') {
+      params.exclude_replies = true;
+      params.include_boosts = true;
+    }
     if (activeTab === 'replies') params.only_replies = true;
     if (activeTab === 'boosts') params.only_boosts = true;
     if (activeTab === 'media') params.only_media = true;

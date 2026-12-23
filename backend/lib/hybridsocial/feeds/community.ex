@@ -138,16 +138,10 @@ defmodule Hybridsocial.Feeds.Community do
 
   # These filters read `identity_id` off the first binding: here, the booster.
   defp visible_boosters(query, viewer_id) do
-    boosts_muted =
-      from(m in "boost_mutes",
-        where: m.muter_id == type(^viewer_id, Ecto.UUID),
-        select: type(m.target_id, Ecto.UUID)
-      )
-
     query
     |> Visibility.apply_block_filter(viewer_id)
     |> Visibility.apply_mute_filter(viewer_id)
-    |> where([b], b.identity_id not in subquery(boosts_muted))
+    |> Visibility.apply_boost_mute_filter(viewer_id)
   end
 
   defp sharers([], _viewer_id), do: %{}

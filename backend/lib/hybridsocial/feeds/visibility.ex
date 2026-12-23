@@ -147,21 +147,23 @@ defmodule Hybridsocial.Feeds.Visibility do
   Excludes posts from accounts that have blocked the viewer or that the viewer has blocked.
   Both directions are filtered: if A blocks B, neither sees the other's posts.
   """
-  def apply_block_filter(query, nil), do: query
+  def apply_block_filter(query, viewer_identity_id, opts \\ [])
+  def apply_block_filter(query, nil, _opts), do: query
 
-  def apply_block_filter(query, viewer_identity_id) do
+  def apply_block_filter(query, viewer_id, opts) do
     query
-    |> without_authors(where(Block, [b], b.blocker_id == ^viewer_identity_id), key: :blocked_id)
-    |> without_authors(where(Block, [b], b.blocked_id == ^viewer_identity_id), key: :blocker_id)
+    |> without_authors(where(Block, [b], b.blocker_id == ^viewer_id), [key: :blocked_id] ++ opts)
+    |> without_authors(where(Block, [b], b.blocked_id == ^viewer_id), [key: :blocker_id] ++ opts)
   end
 
   @doc """
   Excludes posts from accounts the viewer has muted.
   Respects mute expiration.
   """
-  def apply_mute_filter(query, nil), do: query
+  def apply_mute_filter(query, viewer_identity_id, opts \\ [])
+  def apply_mute_filter(query, nil, _opts), do: query
 
-  def apply_mute_filter(query, viewer_identity_id) do
+  def apply_mute_filter(query, viewer_identity_id, opts) do
     now = DateTime.utc_now()
 
     mutes =
@@ -169,7 +171,31 @@ defmodule Hybridsocial.Feeds.Visibility do
       |> where([m], m.muter_id == ^viewer_identity_id)
       |> where([m], is_nil(m.expires_at) or m.expires_at > ^now)
 
-    without_authors(query, mutes, key: :muted_id)
+    without_authors(query, mutes, [key: :muted_id] ++ opts)
+  end
+
+  @doc """
+  The viewer's own filters for a Boost query joined to its Post as `:boosted`:
+  blocks and mutes of the booster or the author, and "mute boosts from".
+  """
+  def apply_boost_viewer_filter(query, viewer_id) do
+    query
+    |> apply_block_filter(viewer_id)
+    |> apply_mute_filter(viewer_id)
+    |> apply_boost_mute_filter(viewer_id)
+    |> apply_block_filter(viewer_id, of: :boosted)
+    |> apply_mute_filter(viewer_id, of: :boosted)
+  end
+
+  @doc "Excludes boosts by accounts whose boosts the viewer muted."
+  def apply_boost_mute_filter(query, viewer_id) do
+    boosts_muted =
+      from(m in "boost_mutes",
+        where: m.muter_id == type(^viewer_id, Ecto.UUID),
+        select: type(m.target_id, Ecto.UUID)
+      )
+
+    where(query, [b], b.identity_id not in subquery(boosts_muted))
   end
 
   @doc """
