@@ -47,6 +47,26 @@ defmodule Hybridsocial.NotificationsTest do
     end
   end
 
+  describe "a reply that mentions the person it answers" do
+    test "is one notification, pointing at the reply; others mentioned get theirs" do
+      [author, replier, other] = for n <- ~w(author replier other), do: create_user("rm_#{n}")
+      {:ok, post} = Hybridsocial.Social.Posts.create_post(author.id, %{"content" => "Hello"})
+
+      {:ok, reply} =
+        Hybridsocial.Social.Posts.create_post(replier.id, %{
+          "content" => "@rm_author @rm_other hi",
+          "parent_id" => post.id
+        })
+
+      kinds = fn id ->
+        id |> Notifications.list_notifications() |> Enum.map(&{&1.type, &1.target_id})
+      end
+
+      assert kinds.(author.id) == [{"reply", reply.id}]
+      assert kinds.(other.id) == [{"mention", reply.id}]
+    end
+  end
+
   describe "clean-up" do
     test "nothing is stored for accounts on other servers" do
       [remote, actor] = for n <- ~w(remote actor), do: create_user("clean_#{n}")

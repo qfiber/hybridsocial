@@ -2,6 +2,7 @@
   import { getNotifications, markNotificationRead, markAllNotificationsRead } from '$lib/api/notifications.js';
   import { unreadCount, markRead, markAllLocal } from '$lib/stores/notifications.js';
   import NotificationItem from './NotificationItem.svelte';
+  import { groupNotifications, type NotificationGroup } from '$lib/notifications/group.js';
   import { t } from '$lib/stores/i18n.js';
   import type { Notification } from '$lib/api/types.js';
 
@@ -12,6 +13,7 @@
   let loading = $state(false);
   let loadError = $state(false);
   let items = $state<Notification[]>([]);
+  let rows = $derived(groupNotifications(items).flatMap((s) => s.groups));
   let loaded = false;
   let rootEl: HTMLDivElement | undefined = $state();
 
@@ -41,24 +43,26 @@
 
   // Clicking a row navigates via NotificationItem's own <a>; we just flip the
   // unread bit and close the popover.
-  function onItemClick(n: Notification) {
-    if (!n.read) {
+  function markGroupRead(group: NotificationGroup) {
+    for (const n of group.members) {
+      if (n.read) continue;
       markNotificationRead(n.id).catch(() => {});
       markRead(n.id);
     }
+  }
+
+  function onItemClick(group: NotificationGroup) {
+    markGroupRead(group);
     open = false;
   }
 
   // Dismiss = mark read (there's no per-notification delete) and drop it from
   // the peek. stopPropagation keeps the popover open.
-  function dismiss(e: MouseEvent, n: Notification) {
+  function dismiss(e: MouseEvent, group: NotificationGroup) {
     e.stopPropagation();
     e.preventDefault();
-    if (!n.read) {
-      markNotificationRead(n.id).catch(() => {});
-      markRead(n.id);
-    }
-    items = items.filter((x) => x.id !== n.id);
+    markGroupRead(group);
+    items = items.filter((x) => !group.members.some((n) => n.id === x.id));
   }
 
   async function markAll() {
@@ -127,15 +131,15 @@
         {:else if items.length === 0}
           <div class="notif-popover-state">{$t('notifications.empty')}</div>
         {:else}
-          {#each items as n (n.id)}
-            <div class="notif-row" class:is-unread={!n.read}>
-              <NotificationItem notification={n} onclick={onItemClick} />
+          {#each rows as group (group.key)}
+            <div class="notif-row" class:is-unread={group.members.some((n) => !n.read)}>
+              <NotificationItem notification={group.lead} {group} onclick={() => onItemClick(group)} />
               <button
                 type="button"
                 class="notif-dismiss"
                 aria-label={$t('notifications.dismiss')}
                 title={$t('notifications.dismiss')}
-                onclick={(e) => dismiss(e, n)}
+                onclick={(e) => dismiss(e, group)}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
                   <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />

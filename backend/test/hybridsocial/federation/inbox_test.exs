@@ -250,6 +250,39 @@ defmodule Hybridsocial.Federation.InboxTest do
                "Federation"
     end
 
+    test "a reply mentioning an imported account notifies it once, as a reply" do
+      author =
+        create_local_identity("imported_author")
+        |> Ecto.Changeset.change(ap_actor_url: "#{base_url()}/users/imported_author")
+        |> Repo.update!()
+
+      parent = create_local_post(author)
+      replier = create_remote_identity("https://remote.example/users/replier", "replier_remote")
+
+      activity = %{
+        "id" => "https://remote.example/activities/reply-1",
+        "type" => "Create",
+        "actor" => replier.ap_actor_url,
+        "object" => %{
+          "id" => "https://remote.example/objects/reply-1",
+          "type" => "Note",
+          "content" => "<p>@imported_author hi</p>",
+          "attributedTo" => replier.ap_actor_url,
+          "inReplyTo" => "#{base_url()}/posts/#{parent.id}",
+          "published" => "2026-03-22T10:00:00Z",
+          "to" => ["https://www.w3.org/ns/activitystreams#Public"],
+          "tag" => [%{"type" => "Mention", "href" => author.ap_actor_url}]
+        }
+      }
+
+      assert {:ok, reply} = Inbox.process(activity)
+
+      assert [%{type: "reply", target_id: target_id}] =
+               Hybridsocial.Notifications.list_notifications(author.id)
+
+      assert target_id == reply.id
+    end
+
     test "does not create duplicate posts" do
       remote_ap_id = "https://remote.example/users/frank"
 

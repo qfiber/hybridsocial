@@ -34,11 +34,13 @@ export interface NotificationSection {
   groups: NotificationGroup[];
 }
 
-// Only "many people did X to one thing" collapses; a mention or reply is
-// always read on its own.
+// "Many people did X to one thing" collapses; a mention or reply is read on its
+// own, except next to its author's reaction (`foldReactionsIntoReplies`).
 const GROUPABLE = new Set(['reaction', 'favourite', 'boost', 'follow']);
 
 const DAY_MS = 86_400_000;
+
+const isReaction = (n: Notification) => n.type === 'reaction' || n.type === 'favourite';
 
 export function sectionOf(iso: string, now: Date): SectionId {
   const at = new Date(iso);
@@ -56,10 +58,43 @@ function groupKey(n: Notification, section: SectionId): string | null {
   return target ? `${section}:${kind}:${target}` : null;
 }
 
+/** One person who reacted to a post and replied to it is one row, led by the reply. */
+function foldReactionsIntoReplies(groups: NotificationGroup[]): NotificationGroup[] {
+  const reactions = new Map<string, NotificationGroup>();
+  for (const g of groups) {
+    if (isReaction(g.lead) && actorsOf(g).length === 1) {
+      reactions.set(`${g.lead.account.id}:${g.lead.target_id}`, g);
+    }
+  }
+
+  const merged = new Map<NotificationGroup, NotificationGroup>();
+  for (const g of groups) {
+    if (g.lead.type !== 'reply') continue;
+    // Replies stored before 2026-12 point at the post that was replied to.
+    const post = g.lead.post?.parent_id ?? g.lead.target_id;
+    const key = `${g.lead.account.id}:${post}`;
+    const reaction = reactions.get(key);
+    if (!reaction) continue;
+    reactions.delete(key);
+    const row = { ...g, members: [...g.members, ...reaction.members] };
+    // At the place of the newer of the two.
+    const [first, second] = groups.indexOf(g) < groups.indexOf(reaction) ? [g, reaction] : [reaction, g];
+    merged.set(first, row);
+    merged.set(second, { ...row, members: [] });
+  }
+
+  return groups.map((g) => merged.get(g) ?? g).filter((g) => g.members.length > 0);
+}
+
+/** The reaction folded into a reply's row, if there is one. */
+export function foldedReaction(group: NotificationGroup | undefined): Notification | undefined {
+  return group?.lead.type === 'reply' ? group.members.find(isReaction) : undefined;
+}
+
 /**
  * Splits newest-first notifications into Today / This week / Earlier and,
  * within a section, folds same-kind activity on the same post (or follows)
- * into one row led by the newest.
+ * into one row led by the newest. A person's reaction joins their reply.
  */
 export function groupNotifications(items: Notification[], now = new Date()): NotificationSection[] {
   const sections = new Map<SectionId, NotificationGroup[]>();
@@ -83,7 +118,7 @@ export function groupNotifications(items: Notification[], now = new Date()): Not
 
   return (['today', 'week', 'earlier'] as const)
     .filter((id) => sections.has(id))
-    .map((id) => ({ id, groups: sections.get(id)! }));
+    .map((id) => ({ id, groups: foldReactionsIntoReplies(sections.get(id)!) }));
 }
 
 /** The distinct people behind a row, newest first (one person can react twice). */

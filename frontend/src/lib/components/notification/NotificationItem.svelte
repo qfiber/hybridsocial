@@ -3,7 +3,7 @@
   import { relativeTime } from '$lib/utils/time.js';
   import DisplayName from '$lib/components/DisplayName.svelte';
   import Avatar from '$lib/components/ui/Avatar.svelte';
-  import { actorsOf, type NotificationGroup } from '$lib/notifications/group.js';
+  import { actorsOf, foldedReaction, type NotificationGroup } from '$lib/notifications/group.js';
   import { premiumCatalog, ensurePremiumCatalog } from '$lib/stores/reaction-catalog.js';
   import { t } from '$lib/stores/i18n.js';
 
@@ -32,7 +32,7 @@
     onclick,
   }: {
     notification: Notification;
-    // Set on the notifications page when several notifications fold into this row.
+    // Set when several notifications fold into this row.
     group?: NotificationGroup;
     onclick?: (notification: Notification) => void;
   } = $props();
@@ -95,9 +95,13 @@
     | { kind: 'emoji'; emoji: string }
     | { kind: 'image'; url: string; alt: string };
 
+  // A reply whose author also reacted shows both: the reaction and the reply's text.
+  let reaction = $derived(foldedReaction(group));
+
   let reactionGlyph: ReactionGlyph | null = $derived.by(() => {
-    if (notification.type !== 'reaction' || !notification.reaction_type) return null;
-    const code = notification.reaction_type;
+    const source = reaction ?? notification;
+    if (source.type !== 'reaction' || !source.reaction_type) return null;
+    const code = source.reaction_type;
     if (REACTION_EMOJI[code]) return { kind: 'emoji', emoji: REACTION_EMOJI[code] };
     // Premium shortcodes arrive in either `:fire:` or bare `fire` form
     // depending on caller; the catalog is keyed without the colons.
@@ -131,7 +135,13 @@
     verification_rejected: 'notifications.desc_verification_rejected',
   };
 
-  let description = $derived($t(DESCRIPTION_KEYS[notification.type] ?? 'notifications.desc_other'));
+  let description = $derived(
+    $t(
+      reaction
+        ? 'notifications.desc_reaction_reply'
+        : (DESCRIPTION_KEYS[notification.type] ?? 'notifications.desc_other')
+    )
+  );
   let othersText = $derived(
     others > 0
       ? $t(others === 1 ? 'notifications.and_others_one' : 'notifications.and_others_other', { count: others })
