@@ -146,14 +146,15 @@ defmodule Hybridsocial.Content.MarkdownRenderer do
   end
 
   defp link_mentions(html) do
-    # Only match @foo outside of existing anchor tags — avoid mangling links
-    # the renderer already wrote. Matches ` @foo` or `>@foo` or start-of-line.
+    # The markdown engine takes the `bob@example.com` of `@bob@example.com` for an email address.
+    html = Regex.replace(~r/@<a\b[^>]*>([a-zA-Z0-9_]+@[a-zA-Z0-9.\-]+)<\/a>/, html, "@\\1")
+
+    # Links, code and a marked @everyone are skipped whole, and so is the inside of any other tag.
     Regex.replace(
-      ~r/(^|[^a-zA-Z0-9_>"\/])@([a-zA-Z0-9_]+)(@[a-zA-Z0-9.\-]+)?/u,
+      ~r/(?:<(a|code)\b.*?<\/\1>|<span class="mention">.*?<\/span>|<[^>]*>)(*SKIP)(*FAIL)|(?<![a-zA-Z0-9_"\/])@([a-zA-Z0-9_]+)(@[a-zA-Z0-9.\-]+)?/su,
       html,
-      fn _full, prefix, user, domain ->
-        acct = if domain == "", do: user, else: user <> domain
-        "#{prefix}<a href=\"/@#{acct}\" class=\"mention\">@#{user}</a>"
+      fn _full, _tag, user, domain ->
+        "<a href=\"/@#{user}#{domain}\" class=\"mention\">@#{user}</a>"
       end
     )
   end

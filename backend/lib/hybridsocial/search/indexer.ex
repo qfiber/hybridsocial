@@ -67,6 +67,7 @@ defmodule Hybridsocial.Search.Indexer do
           bio: %{type: "text"},
           type: %{type: "keyword"},
           is_bot: %{type: "boolean"},
+          is_local: %{type: "boolean"},
           followers_count: %{type: "integer"}
         }
       }
@@ -152,7 +153,8 @@ defmodule Hybridsocial.Search.Indexer do
       display_name: identity.display_name,
       bio: identity.bio,
       type: HybridsocialWeb.Helpers.Account.api_type(identity.type),
-      is_bot: identity.is_bot || false
+      is_bot: identity.is_bot || false,
+      is_local: identity.is_local
     }
 
     OpenSearch.index_document(@accounts_index, identity.id, doc)
@@ -280,7 +282,8 @@ defmodule Hybridsocial.Search.Indexer do
             display_name: identity.display_name,
             bio: identity.bio,
             type: HybridsocialWeb.Helpers.Account.api_type(identity.type),
-            is_bot: identity.is_bot || false
+            is_bot: identity.is_bot || false,
+            is_local: identity.is_local
           }
         end)
 

@@ -26,13 +26,35 @@ defmodule Hybridsocial.Search.Backends.OpensearchBackend do
     limit = parse_limit(opts)
     offset = parse_offset(opts)
 
+    # Names that start with what was typed come first, this server's own members above
+    # the rest, then the ones merely spelled like it.
     os_query = %{
       query: %{
-        multi_match: %{
-          query: query,
-          fields: ["handle^3", "display_name^2", "bio"],
-          fuzziness: "AUTO",
-          type: "best_fields"
+        bool: %{
+          should: [
+            %{
+              bool: %{
+                must: %{
+                  multi_match: %{
+                    query: query,
+                    fields: ["handle^3", "display_name^2"],
+                    type: "bool_prefix",
+                    operator: "and",
+                    boost: 10
+                  }
+                },
+                should: %{constant_score: %{filter: %{term: %{is_local: true}}, boost: 1000}}
+              }
+            },
+            %{
+              multi_match: %{
+                query: query,
+                fields: ["handle^3", "display_name^2", "bio"],
+                fuzziness: "AUTO",
+                type: "best_fields"
+              }
+            }
+          ]
         }
       }
     }
