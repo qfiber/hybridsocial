@@ -110,13 +110,15 @@ defmodule Hybridsocial.Feeds.Algorithms.Chronological do
       |> Visibility.apply_boost_suspension_filter()
       |> Visibility.apply_boost_viewer_filter(identity_id)
       |> apply_boost_cursor(cursor)
+      |> no_older_than(posts_query, limit)
       |> order_by([b], desc: b.inserted_at, desc: b.id)
       |> limit(^limit)
       |> preload([b, p], post: {p, [:identity, :quote]})
       |> preload(:identity)
 
     boosts =
-      without_repeats(boosts_query, limit, &repeats(&1, identity_id, boosters, followed_tag_ids))
+      boosts_query
+      |> without_repeats(limit, &repeats(&1, identity_id, boosters, followed_tag_ids), limit)
 
     # Merge posts and boosts, sort by inserted_at descending, take limit
     Feeds.merge_timeline_entries(posts_query, boosts)
@@ -125,23 +127,29 @@ defmodule Hybridsocial.Feeds.Algorithms.Chronological do
 
   # --- Private helpers ---
 
+  # With a full page of posts, boosts older than its last one can't be on the page.
+  defp no_older_than(query, posts, limit) do
+    if length(posts) < limit,
+      do: query,
+      else: where(query, [b], b.inserted_at >= ^List.last(posts).inserted_at)
+  end
+
   # Like Mastodon, a boost of a post that Home already shows, itself or by an
   # earlier boost, is left out. A page that comes up short is filled with older
   # boosts. As conditions on the boosts query, `repeats/4` made PostgreSQL read
   # every post by the accounts followed.
-  defp without_repeats(query, limit, repeats) do
+  defp without_repeats(query, limit, repeats, wanted) do
     page = Repo.all(query)
     hidden = page |> Enum.map(& &1.id) |> repeats.()
     shown = Enum.reject(page, &(&1.id in hidden))
 
-    if length(page) < limit or hidden == [] do
-      shown
+    if length(page) < limit or length(shown) >= wanted do
+      Enum.take(shown, wanted)
     else
       last = List.last(page)
       older = apply_boost_cursor(query, {:older, last.inserted_at, last.id})
-      shown ++ without_repeats(older, limit, repeats)
+      shown ++ without_repeats(older, limit, repeats, wanted - length(shown))
     end
-    |> Enum.take(limit)
   end
 
   # Which of these boosts are repeats. Asked of the database and not of the page,
