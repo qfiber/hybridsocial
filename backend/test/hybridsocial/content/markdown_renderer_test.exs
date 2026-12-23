@@ -149,6 +149,31 @@ defmodule Hybridsocial.Content.MarkdownRendererTest do
       assert html =~ ~s(href="/tags/topic")
     end
 
+    test "links a mention that starts a paragraph, a line or bold text" do
+      for level <- [:none, :basic, :full] do
+        html = MarkdownRenderer.render("@bob hi\n@carol\n\n@dave@example.com", level)
+
+        for acct <- ~w(bob carol dave@example.com),
+            do: assert(html =~ ~s(<a href="/@#{acct}" class="mention">))
+      end
+
+      assert MarkdownRenderer.render("**@bob**", :basic) =~ ~s(href="/@bob")
+    end
+
+    test "does not link @everyone at the start of a post to a profile" do
+      refute MarkdownRenderer.render("@everyone hi", :basic) =~ ~s(href="/@everyone")
+    end
+
+    test "leaves @ alone in links, code and email addresses" do
+      html =
+        MarkdownRenderer.render(
+          "[@bob](https://example.com/@bob) `@bob` https://example.com/@bob a@example.com",
+          :full
+        )
+
+      refute html =~ ~s(class="mention")
+    end
+
     test "does not double-link inside existing anchors" do
       html = MarkdownRenderer.render("[#notatag](https://example.com/#notatag)", :basic)
       refute html =~ ~s(href="/tags/notatag")
