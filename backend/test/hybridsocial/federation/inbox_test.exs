@@ -105,6 +105,96 @@ defmodule Hybridsocial.Federation.InboxTest do
     end
   end
 
+  # Members imported from the old server keep their /users/:nickname URL.
+  describe "members with an imported /users/ URL" do
+    setup do
+      [first, newest] =
+        for handle <- ["imported_first", "imported_newest"] do
+          handle
+          |> create_local_identity()
+          |> Ecto.Changeset.change(ap_actor_url: "#{base_url()}/users/#{handle}")
+          |> Repo.update!()
+        end
+
+      remote = create_remote_identity("https://remote.example/users/popular", "popular_remote")
+      %{first: first, newest: newest, remote: remote}
+    end
+
+    defp pending_follows(followers, remote) do
+      for follower <- followers do
+        Repo.insert!(%Social.Follow{
+          follower_id: follower.id,
+          followee_id: remote.id,
+          status: :pending
+        })
+      end
+    end
+
+    defp answer(type, remote, follow) do
+      Inbox.process(%{
+        "id" => "https://remote.example/activities/#{System.unique_integer([:positive])}",
+        "type" => type,
+        "actor" => remote.ap_actor_url,
+        "object" => follow
+      })
+    end
+
+    test "an Accept or a Reject settles the follow it names", ctx do
+      [first, newest] = pending_follows([ctx.first, ctx.newest], ctx.remote)
+
+      follow =
+        Hybridsocial.Federation.ActivityBuilder.build_follow(ctx.first, ctx.remote.ap_actor_url)
+
+      assert {:ok, _} = answer("Accept", ctx.remote, follow)
+      assert Repo.reload!(first).status == :accepted
+      assert Repo.reload!(newest).status == :pending
+
+      # Some servers send only the id of our Follow.
+      assert {:ok, _} = answer("Reject", ctx.remote, follow["id"])
+      assert Repo.reload!(first).status == :rejected
+      assert Repo.reload!(newest).status == :pending
+    end
+
+    test "an answer to a follow we can't place changes nothing", ctx do
+      follows = pending_follows([ctx.first, ctx.newest], ctx.remote)
+
+      for object <- [
+            "https://remote.example/follows/1",
+            %{"type" => "Follow", "id" => "x", "actor" => "#{base_url()}/users/nobody"}
+          ],
+          do: assert({:error, :follow_not_found} = answer("Reject", ctx.remote, object))
+
+      assert Enum.all?(follows, &(Repo.reload!(&1).status == :pending))
+    end
+
+    test "can be followed and unfollowed", ctx do
+      follow = %{
+        "id" => "https://remote.example/activities/follow-imported",
+        "type" => "Follow",
+        "actor" => ctx.remote.ap_actor_url,
+        "object" => ctx.first.ap_actor_url
+      }
+
+      assert {:ok, %{follow: %{status: :accepted, followee_id: followee_id}}} =
+               Inbox.process(follow)
+
+      assert followee_id == ctx.first.id
+
+      assert {:ok, :unfollowed} =
+               Inbox.process(%{
+                 "id" => "https://remote.example/activities/undo-imported",
+                 "type" => "Undo",
+                 "actor" => ctx.remote.ap_actor_url,
+                 "object" => follow
+               })
+    end
+
+    test "a remote member's URL is not taken for one of ours", ctx do
+      refute Hybridsocial.Federation.LocalUrl.get_local_actor(ctx.remote.ap_actor_url)
+      refute Hybridsocial.Federation.LocalUrl.get_local_actor("#{base_url()}/actors/not-a-uuid")
+    end
+  end
+
   describe "process/1 - Accept" do
     test "accepts a pending follow" do
       local = create_local_identity("accept_follower")
