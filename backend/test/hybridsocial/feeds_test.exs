@@ -259,6 +259,46 @@ defmodule Hybridsocial.FeedsTest do
       assert ids.(limit: 3) == [again.id, own.id, first.id]
     end
 
+    test "reads no more pages of boosts than it takes to fill one" do
+      [alice, bob, dave, carol] = for n <- ~w(alice bob dave carol), do: create_user("#{n}_bload")
+      for followee <- [bob, dave], do: create_follow(alice, followee)
+
+      # Every post is boosted twice, so every page of boosts has repeats.
+      for n <- 1..12 do
+        post = carol |> create_post()
+
+        for {booster, minutes} <- [{bob, 10 * n + 5}, {dave, 10 * n}] do
+          time = DateTime.add(DateTime.utc_now(), -minutes, :minute)
+
+          booster
+          |> create_boost(post)
+          |> Ecto.Changeset.change(inserted_at: time)
+          |> Repo.update!()
+        end
+      end
+
+      test_pid = self()
+      handler = "boost-pages-#{System.unique_integer()}"
+
+      :telemetry.attach(
+        handler,
+        [:hybridsocial, :repo, :query],
+        fn _, _, %{query: query}, _ ->
+          if self() == test_pid and query =~ ~r/FROM "boosts" AS b0 INNER JOIN "posts"/,
+            do: send(test_pid, :boosts_page)
+        end,
+        nil
+      )
+
+      entries = Feeds.home_timeline(alice.id, limit: 4)
+      :telemetry.detach(handler)
+
+      assert entries |> Enum.map(& &1.data.post_id) |> Enum.uniq() |> length() == 4
+      assert_received :boosts_page
+      assert_received :boosts_page
+      refute_received :boosts_page
+    end
+
     test "leaves out boosts the viewer muted, and boosts of blocked or muted authors" do
       [alice, bob, dave, blocked, muted, carol] =
         for n <- ~w(alice bob dave blocked muted carol), do: create_user("#{n}_bfilter")
