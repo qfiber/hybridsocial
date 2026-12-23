@@ -437,7 +437,7 @@ defmodule Hybridsocial.Messaging do
 
   defp build_dm_delete(sender, recipient, message) do
     base = HybridsocialWeb.Endpoint.url()
-    sender_url = "#{base}/actors/#{sender.id}"
+    sender_url = sender.ap_actor_url || "#{base}/actors/#{sender.id}"
     activity_id = "#{base}/activities/#{sender.id}/delete-dm/#{message.id}"
 
     %{
@@ -719,7 +719,7 @@ defmodule Hybridsocial.Messaging do
   # this mapping so we mirror what they emit.
   defp build_chat_message_create(sender, recipient, message, plaintext) do
     base = HybridsocialWeb.Endpoint.url()
-    sender_url = "#{base}/actors/#{sender.id}"
+    sender_url = sender.ap_actor_url || "#{base}/actors/#{sender.id}"
     chat_id = "#{base}/dm/#{message.id}"
     activity_id = "#{base}/activities/#{sender.id}/create-chat/#{message.id}"
     published = message.created_at || DateTime.utc_now()
@@ -750,7 +750,7 @@ defmodule Hybridsocial.Messaging do
 
   defp build_direct_create(sender, recipient, message, plaintext) do
     base = HybridsocialWeb.Endpoint.url()
-    sender_url = "#{base}/actors/#{sender.id}"
+    sender_url = sender.ap_actor_url || "#{base}/actors/#{sender.id}"
     # Use `/dm/:id` rather than `/messages/:id` — the latter collides
     # with the SvelteKit DM conversation route, so when Mastodon
     # links to "see replies on the origin instance" the frontend tries to

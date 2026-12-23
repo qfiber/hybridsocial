@@ -53,8 +53,8 @@ defmodule Hybridsocial.Analytics do
   @doc """
   Remote posts ingested from other instances per day, for the last N days.
 
-  Bucketed by `inserted_at` — when we received it, not when the author
-  published it — so a backfill shows up on the day it ran.
+  Bucketed by `inserted_at`: when we received it, or for a post we fetched
+  ourselves (a boosted post, a thread's parent) when the author published it.
   """
   def federated_post_volume(days \\ 30) do
     cutoff = Date.add(Date.utc_today(), -days)

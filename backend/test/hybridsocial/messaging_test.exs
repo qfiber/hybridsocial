@@ -269,6 +269,55 @@ defmodule Hybridsocial.MessagingTest do
       assert message.conversation_id == conv.id
     end
 
+    # Other servers drop a message whose sender isn't the id in the actor document.
+    test "a member with an imported address writes to other servers under it" do
+      alice = create_trusted_user("sm_imported", "sm_imported@example.com")
+      address = "#{HybridsocialWeb.Endpoint.url()}/users/sm_imported"
+
+      alice =
+        alice
+        |> Ecto.Changeset.change(ap_actor_url: address, private_key: "key")
+        |> Repo.update!()
+
+      for {host, chat?} <- [{"chat.example", true}, {"notes.example", false}] do
+        Repo.insert!(%Hybridsocial.Federation.RemoteInstance{
+          domain: host,
+          chat_capable_override: chat?,
+          fetched_at: DateTime.utc_now()
+        })
+
+        remote =
+          Repo.insert!(%Hybridsocial.Accounts.Identity{
+            type: "user",
+            handle: "sm_remote_#{chat?}",
+            is_local: false,
+            ap_actor_url: "https://#{host}/users/bob",
+            inbox_url: "https://#{host}/users/bob/inbox"
+          })
+
+        conv = Repo.insert!(%Messaging.Conversation{type: "direct", created_by_id: alice.id})
+
+        for id <- [alice.id, remote.id] do
+          Repo.insert!(%Messaging.Participant{
+            conversation_id: conv.id,
+            identity_id: id,
+            joined_at: DateTime.utc_now()
+          })
+        end
+
+        {:ok, _} = Messaging.send_message(conv.id, alice.id, %{"content" => "Hello!"})
+        {:ok, _} = Messaging.delete_conversation(conv.id, alice.id)
+      end
+
+      bodies = Hybridsocial.Federation.Delivery |> Repo.all() |> Enum.map(& &1.activity_body)
+
+      assert Enum.sort(Enum.map(bodies, & &1["type"])) == ~w(Create Create Delete Delete)
+      assert Enum.all?(bodies, &(&1["actor"] == address))
+
+      assert for(%{"object" => %{"attributedTo" => by, "type" => type}} <- bodies, do: {type, by})
+             |> Enum.sort() == [{"ChatMessage", address}, {"Note", address}]
+    end
+
     test "non-participant cannot send message" do
       alice = create_trusted_user("sm_alice2", "sm_alice2@example.com")
       bob = create_trusted_user("sm_bob2", "sm_bob2@example.com")
