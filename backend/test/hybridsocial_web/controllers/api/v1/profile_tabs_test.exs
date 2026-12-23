@@ -111,6 +111,67 @@ defmodule HybridsocialWeb.Api.V1.ProfileTabsTest do
       assert Enum.map(body, & &1["post"]["id"]) == [shown.id]
     end
 
+    test "leaves out a locked author's post when nobody is logged in", ctx do
+      %{conn: conn, viewer: viewer, owner: owner, author: author} = ctx
+      boost = author |> post!(%{}) |> boost!(owner, 5)
+      author |> Ecto.Changeset.change(is_locked: true) |> Repo.update!()
+
+      for {conn, expected} <- [{conn, []}, {viewer, [boost.id]}] do
+        path = "/api/v1/accounts/#{owner.id}/statuses?only_boosts=true"
+        assert conn |> get(path) |> json_response(200) |> ids() == expected
+      end
+    end
+  end
+
+  describe "posts and boosts together" do
+    test "page by the id of the last entry", ctx do
+      %{viewer: viewer, owner: owner, author: author} = ctx
+      at = &DateTime.add(DateTime.utc_now(), -&1, :second)
+
+      own = fn seconds_ago ->
+        owner
+        |> post!(%{})
+        |> Ecto.Changeset.change(published_at: at.(seconds_ago))
+        |> Repo.update!()
+      end
+
+      entries = [
+        own.(10),
+        boost!(post!(author, %{}), owner, 20),
+        own.(30),
+        boost!(post!(author, %{}), owner, 40)
+      ]
+
+      page = fn params ->
+        viewer
+        |> get(
+          "/api/v1/accounts/#{owner.id}/statuses",
+          Map.merge(%{"include_boosts" => "true", "limit" => "1"}, params)
+        )
+        |> json_response(200)
+        |> ids()
+      end
+
+      ids = Enum.map(entries, & &1.id)
+      assert page.(%{"limit" => "10"}) == ids
+
+      for [id, next] <- Enum.chunk_every(ids, 2, 1, :discard) do
+        assert page.(%{"max_id" => id}) == [next]
+      end
+    end
+
+    test "are what a Mastodon client gets, unless it excludes reblogs", ctx do
+      %{viewer: viewer, owner: owner, author: author} = ctx
+      boosted = post!(author, %{})
+      boost!(boosted, owner, 5)
+      client = put_req_header(viewer, "x-api-compat", "mastodon")
+      path = "/api/v1/accounts/#{owner.id}/statuses"
+
+      assert [%{"reblog" => %{"id" => id}}] = client |> get(path) |> json_response(200)
+      assert id == boosted.id
+      assert client |> get(path, %{"exclude_reblogs" => "true"}) |> json_response(200) == []
+    end
+
     test "the posts tab still leaves boosts out", ctx do
       %{viewer: viewer, owner: owner, author: author} = ctx
       boost!(post!(author, %{"content" => "boosted"}), owner, 5)

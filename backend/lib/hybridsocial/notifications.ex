@@ -299,18 +299,23 @@ defmodule Hybridsocial.Notifications do
     })
   end
 
-  def notify_reply(actor_id, _post, parent_post) do
+  def notify_reply(actor_id, post, parent_post) do
     create_notification(%{
       recipient_id: parent_post.identity_id,
       actor_id: actor_id,
       type: "reply",
       target_type: "post",
-      target_id: parent_post.id
+      target_id: post.id
     })
   end
 
   def notify_mention(actor_id, post, mentioned_ids) do
-    Enum.each(mentioned_ids, fn mentioned_id ->
+    # Replies usually mention who they answer, and `notify_reply/3` tells them.
+    replied_to_id = replied_to_id(post)
+
+    mentioned_ids
+    |> Enum.reject(&(&1 == replied_to_id))
+    |> Enum.each(fn mentioned_id ->
       create_notification(%{
         recipient_id: mentioned_id,
         actor_id: actor_id,
@@ -320,6 +325,16 @@ defmodule Hybridsocial.Notifications do
       })
     end)
   end
+
+  defp replied_to_id(%{parent_id: parent_id}) when is_binary(parent_id) do
+    Repo.one(
+      from p in Social.Post,
+        where: p.id == ^parent_id and is_nil(p.deleted_at),
+        select: p.identity_id
+    )
+  end
+
+  defp replied_to_id(_post), do: nil
 
   def notify_mention_everyone(post, recipient_id) do
     create_notification(%{

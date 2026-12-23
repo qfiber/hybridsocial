@@ -3,6 +3,7 @@ defmodule Hybridsocial.Federation.ActivityMapper do
   Maps ActivityPub objects to internal model attributes.
   """
 
+  alias Hybridsocial.Content.MarkdownRenderer
   alias Hybridsocial.Content.MarkdownRenderer.ScrubberStored
 
   @emoji_map %{
@@ -52,9 +53,33 @@ defmodule Hybridsocial.Federation.ActivityMapper do
     |> Map.reject(fn {_k, v} -> is_nil(v) end)
   end
 
+  # PeerTube has the title in `name` and the description, as markdown, in
+  # `content`. The page link goes before the description so that the link card,
+  # made from a post's first link, is the video's.
+  # shortcut: opens on the origin's page, map the mp4 links to play it in place.
+  def to_post(%{"type" => "Video", "mediaType" => "text/markdown"} = video) do
+    # Its descriptions can be twice as long as the posts we accept.
+    description = video["content"] |> to_string() |> String.slice(0, 4_000)
+
+    html =
+      [video["name"], video_page(video), description]
+      |> Enum.filter(&is_binary/1)
+      |> Enum.join("\n\n")
+      |> MarkdownRenderer.render(:full)
+
+    video |> Map.merge(%{"content" => html, "mediaType" => "text/html"}) |> to_post()
+  end
+
   def to_post(ap_object) when is_map(ap_object) do
     to_post_base(ap_object)
     |> Map.reject(fn {_k, v} -> is_nil(v) end)
+  end
+
+  defp video_page(video) do
+    Enum.find_value(List.wrap(video["url"]), video["id"], fn
+      %{"mediaType" => "text/html", "href" => href} when is_binary(href) -> href
+      _ -> nil
+    end)
   end
 
   defp extract_vote_count(%{"replies" => %{"totalItems" => n}}) when is_integer(n), do: n

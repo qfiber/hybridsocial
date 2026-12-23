@@ -16,6 +16,7 @@ defmodule Hybridsocial.Federation.Inbox do
   alias Hybridsocial.Federation.ActivityMapper
   alias Hybridsocial.Federation.ObjectResolver
   alias Hybridsocial.Federation.Containment
+  alias Hybridsocial.Federation.LocalUrl
   alias Hybridsocial.Federation.Validator, as: ActivityValidator
   alias Hybridsocial.Federation.MRF
 
@@ -320,7 +321,7 @@ defmodule Hybridsocial.Federation.Inbox do
 
   defp handle_create(_), do: {:error, :invalid_create_activity}
 
-  defp handle_create_post(actor_ap_id, object) do
+  defp handle_create_post(actor_ap_id, object, opts \\ []) do
     with {:ok, remote_identity} <- resolve_or_create_remote_identity(actor_ap_id) do
       post_attrs = ActivityMapper.to_post(object)
 
@@ -334,7 +335,7 @@ defmodule Hybridsocial.Federation.Inbox do
 
         {:flag, reason} ->
           # Allow the post but queue it for moderation review
-          result = insert_remote_post(post_attrs, remote_identity, object)
+          result = insert_remote_post(post_attrs, remote_identity, object, opts)
 
           case result do
             {:ok, post} ->
@@ -353,12 +354,12 @@ defmodule Hybridsocial.Federation.Inbox do
           end
 
         _ ->
-          insert_remote_post(post_attrs, remote_identity, object)
+          insert_remote_post(post_attrs, remote_identity, object, opts)
       end
     end
   end
 
-  defp insert_remote_post(post_attrs, remote_identity, ap_object) do
+  defp insert_remote_post(post_attrs, remote_identity, ap_object, opts) do
     case get_post_by_ap_id(post_attrs["ap_id"]) do
       nil ->
         parent_ap_id = post_attrs["parent_ap_id"]
@@ -402,7 +403,8 @@ defmodule Hybridsocial.Federation.Inbox do
             # parent_ap_id) and the client drops them anyway. Backfilled thread
             # ancestors never reach this path, so old posts don't masquerade as
             # new.
-            if is_nil(parent_ap_id), do: stream_remote_post(post)
+            if is_nil(parent_ap_id) and Keyword.get(opts, :stream, true),
+              do: stream_remote_post(post)
 
             # Thread-bump the ancestors if we linked a local parent —
             # same semantics as local reply creation in Posts.create_post.
@@ -655,17 +657,11 @@ defmodule Hybridsocial.Federation.Inbox do
   defp notify_remote_reply(_post, nil), do: :ok
 
   defp notify_remote_reply(%Post{} = post, parent_id) when is_binary(parent_id) do
-    # Only fire when the parent is a local post — the federated
-    # reply only needs a bell for OUR users. Remote-to-remote replies
-    # flowing through our relay would otherwise spam our identities
-    # that aren't involved.
+    # Stored only when the parent's author is ours: `create_notification/1`
+    # skips everyone else.
     case Repo.get(Post, parent_id) do
       %Post{} = parent ->
-        if Hybridsocial.Federation.LocalUrl.local_actor_url?(
-             parent_author_ap_url(parent.identity_id)
-           ) do
-          Hybridsocial.Notifications.notify_reply(post.identity_id, post, parent)
-        end
+        Hybridsocial.Notifications.notify_reply(post.identity_id, post, parent)
 
       _ ->
         :ok
@@ -690,13 +686,6 @@ defmodule Hybridsocial.Federation.Inbox do
   end
 
   defp notify_remote_quote(_, _), do: :ok
-
-  defp parent_author_ap_url(identity_id) do
-    case Repo.get(Identity, identity_id) do
-      %Identity{ap_actor_url: url} -> url
-      _ -> nil
-    end
-  end
 
   # Mentions use `href` pointing at the mentioned actor. For a local
   # recipient this is our own `/actors/:id`; for remote actors it's
@@ -846,12 +835,58 @@ defmodule Hybridsocial.Federation.Inbox do
   defp handle_announce(%{"actor" => actor_ap_id, "object" => object_ap_id})
        when is_binary(actor_ap_id) and is_binary(object_ap_id) do
     with {:ok, remote_identity} <- resolve_or_create_remote_identity(actor_ap_id),
-         {:ok, post} <- resolve_local_post(object_ap_id) do
+         {:ok, post} <- resolve_announced_post(object_ap_id, remote_identity) do
       Hybridsocial.Social.Posts.boost(post.id, remote_identity.id)
     end
   end
 
   defp handle_announce(_), do: {:error, :invalid_announce_activity}
+
+  # A boost can be of a post we don't have, and a PeerTube channel publishes its
+  # videos that way. Fetched only when someone here follows the booster, so that
+  # strangers can't make us load whatever they like.
+  defp resolve_announced_post(ap_id, booster) do
+    with {:error, :post_not_found} <- resolve_local_post(ap_id) do
+      if followed_locally?(booster.id) and not LocalUrl.local_url?(ap_id),
+        do: fetch_announced_post(ap_id),
+        else: {:error, :post_not_found}
+    end
+  end
+
+  defp followed_locally?(identity_id) do
+    Hybridsocial.Social.Follow
+    |> join(:inner, [f], i in Identity, on: i.id == f.follower_id)
+    |> where([f, i], f.followee_id == ^identity_id and f.status == :accepted and i.is_local)
+    |> Repo.exists?()
+  end
+
+  @announced_types ~w(Note Article Question Page Video Audio Image Event)
+
+  # Goes through the same checks as a Create from the author would.
+  defp fetch_announced_post(ap_id) do
+    with {:ok, %{"type" => type} = object} when type in @announced_types <-
+           ObjectResolver.resolve(ap_id),
+         author when is_binary(author) <- author_id(object["attributedTo"]),
+         create =
+           list_recipients(%{
+             "id" => object["id"],
+             "type" => "Create",
+             "actor" => author,
+             "to" => object["to"],
+             "cc" => object["cc"],
+             "object" => object
+           }),
+         :ok <- run_containment(create),
+         {:ok, create} <- run_validation(create),
+         {:ok, %{"object" => object}} <- run_mrf(create),
+         %{"visibility" => "public"} <- ActivityMapper.to_post(object),
+         # It may be old, so it isn't announced to live feeds as new.
+         {:ok, %Post{} = post} <- handle_create_post(author, object, stream: false) do
+      {:ok, post}
+    else
+      _ -> {:error, :post_not_found}
+    end
+  end
 
   # --- Delete ---
 

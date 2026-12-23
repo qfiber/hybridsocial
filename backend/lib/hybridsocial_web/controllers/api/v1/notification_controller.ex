@@ -274,6 +274,7 @@ defmodule HybridsocialWeb.Api.V1.NotificationController do
   defp serialize_post_preview(%Post{} = post) do
     %{
       id: post.id,
+      parent_id: post.parent_id,
       content: post.content,
       media_attachments: Enum.map(post.media_attachments || [], &serialize_media_preview/1)
     }

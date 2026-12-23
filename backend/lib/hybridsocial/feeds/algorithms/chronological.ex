@@ -11,6 +11,7 @@ defmodule Hybridsocial.Feeds.Algorithms.Chronological do
   import Ecto.Query
 
   alias Hybridsocial.Accounts.Identity
+  alias Hybridsocial.Config
   alias Hybridsocial.Repo
   alias Hybridsocial.Social.{Post, Follow, Boost, FollowedTag}
   alias Hybridsocial.Feeds.Visibility
@@ -98,7 +99,7 @@ defmodule Hybridsocial.Feeds.Algorithms.Chronological do
       union_all(followed_ids, ^from(i in Identity, where: i.id == ^identity_id, select: i.id))
 
     # Boosts from followed accounts
-    boosts =
+    boosts_query =
       Boost
       |> where([b], b.identity_id in subquery(boosters))
       |> where([b], is_nil(b.deleted_at))
@@ -107,12 +108,15 @@ defmodule Hybridsocial.Feeds.Algorithms.Chronological do
         on: b.post_id == p.id and is_nil(p.deleted_at)
       )
       |> Visibility.apply_boost_suspension_filter()
+      |> Visibility.apply_boost_viewer_filter(identity_id)
       |> apply_boost_cursor(cursor)
-      |> order_by([b], desc: b.inserted_at)
+      |> order_by([b], desc: b.inserted_at, desc: b.id)
       |> limit(^limit)
       |> preload([b, p], post: {p, [:identity, :quote]})
       |> preload(:identity)
-      |> Repo.all()
+
+    boosts =
+      without_repeats(boosts_query, limit, &repeats(&1, identity_id, boosters, followed_tag_ids))
 
     # Merge posts and boosts, sort by inserted_at descending, take limit
     Feeds.merge_timeline_entries(posts_query, boosts)
@@ -121,6 +125,69 @@ defmodule Hybridsocial.Feeds.Algorithms.Chronological do
 
   # --- Private helpers ---
 
+  # Like Mastodon, a boost of a post that Home already shows, itself or by an
+  # earlier boost, is left out. A page that comes up short is filled with older
+  # boosts. As conditions on the boosts query, `repeats/4` made PostgreSQL read
+  # every post by the accounts followed.
+  defp without_repeats(query, limit, repeats) do
+    page = Repo.all(query)
+    hidden = page |> Enum.map(& &1.id) |> repeats.()
+    shown = Enum.reject(page, &(&1.id in hidden))
+
+    if length(page) < limit or hidden == [] do
+      shown
+    else
+      last = List.last(page)
+      older = apply_boost_cursor(query, {:older, last.inserted_at, last.id})
+      shown ++ without_repeats(older, limit, repeats)
+    end
+    |> Enum.take(limit)
+  end
+
+  # Which of these boosts are repeats. Asked of the database and not of the page,
+  # so that it holds across pages.
+  #
+  # shortcut: an earlier boost counts even when it was hidden as a repeat itself,
+  # so a post boosted without a break stays at its first place.
+  defp repeats(boost_ids, identity_id, boosters, followed_tag_ids) do
+    hours = Config.get("home_boost_repeat_hours", 24)
+
+    itself =
+      from(s in Post,
+        where: s.id == parent_as(:boost).post_id and is_nil(s.parent_id),
+        where: s.inserted_at > datetime_add(parent_as(:boost).inserted_at, ^(-hours), "hour")
+      )
+
+    by_author = where(itself, [s], s.identity_id in subquery(boosters))
+
+    by_tag =
+      from(s in itself,
+        join: ph in "post_hashtags",
+        on: ph.post_id == s.id,
+        where: ph.hashtag_id in subquery(followed_tag_ids)
+      )
+
+    earlier =
+      from(e in Boost,
+        as: :earlier,
+        where: e.post_id == parent_as(:boost).post_id and is_nil(e.deleted_at),
+        where: e.identity_id in subquery(boosters),
+        where: e.inserted_at < parent_as(:boost).inserted_at,
+        where: e.inserted_at > datetime_add(parent_as(:boost).inserted_at, ^(-hours), "hour")
+      )
+      |> Visibility.apply_suspension_filter()
+      |> Visibility.apply_mute_filter(identity_id)
+      |> Visibility.apply_boost_mute_filter(identity_id)
+
+    Repo.all(
+      from b in Boost,
+        as: :boost,
+        where: b.id in ^boost_ids,
+        where: exists(by_author) or exists(by_tag) or exists(earlier),
+        select: b.id
+    )
+  end
+
   defp parse_limit(opts) do
     opts
     |> Keyword.get(:limit, @default_limit)
@@ -128,33 +195,30 @@ defmodule Hybridsocial.Feeds.Algorithms.Chronological do
     |> max(1)
   end
 
-  # Resolve the client's cursor (max_id / min_id / since_id) into a
-  # boundary {direction, inserted_at, id}. The cursor must reference a
-  # row in `posts` — feed entries can be either Posts or Boosts, but
-  # only the post id paired with its inserted_at gives us a stable
-  # ordering anchor for both queries to share.
+  # Resolve the client's cursor (max_id / min_id / since_id), the id of a feed
+  # entry, so a post's or a boost's, into a boundary {direction, inserted_at, id}
+  # that both queries share.
   #
-  # Returns nil when no cursor was sent OR the cursor doesn't resolve
-  # (stale client, boost id leaking through, etc.) — both branches
-  # fall back to the latest page rather than an empty one.
+  # Returns nil when no cursor was sent OR it doesn't resolve (stale client), so
+  # both fall back to the latest page rather than an empty one.
   defp resolve_cursor(opts) do
     cond do
       max_id = Keyword.get(opts, :max_id) ->
-        case lookup_post_cursor(max_id),
+        case lookup_cursor(max_id),
           do: (
             nil -> nil
             {ia, id} -> {:older, ia, id}
           )
 
       min_id = Keyword.get(opts, :min_id) ->
-        case lookup_post_cursor(min_id),
+        case lookup_cursor(min_id),
           do: (
             nil -> nil
             {ia, id} -> {:newer, ia, id}
           )
 
       since_id = Keyword.get(opts, :since_id) ->
-        case lookup_post_cursor(since_id),
+        case lookup_cursor(since_id),
           do: (
             nil -> nil
             {ia, id} -> {:newer, ia, id}
@@ -165,14 +229,12 @@ defmodule Hybridsocial.Feeds.Algorithms.Chronological do
     end
   end
 
-  defp lookup_post_cursor(id) when is_binary(id) do
-    case Repo.one(from p in Post, where: p.id == ^id, select: {p.inserted_at, p.id}) do
-      nil -> nil
-      {ia, pid} -> {ia, pid}
-    end
+  defp lookup_cursor(id) when is_binary(id) do
+    Repo.one(from p in Post, where: p.id == ^id, select: {p.inserted_at, p.id}) ||
+      Repo.one(from b in Boost, where: b.id == ^id, select: {b.inserted_at, b.id})
   end
 
-  defp lookup_post_cursor(_), do: nil
+  defp lookup_cursor(_), do: nil
 
   defp apply_post_cursor(query, nil), do: query
 
@@ -184,18 +246,13 @@ defmodule Hybridsocial.Feeds.Algorithms.Chronological do
     where(query, [p], fragment("(?, ?) > (?, ?)", p.inserted_at, p.id, ^ia, type(^id, Ecto.UUID)))
   end
 
-  # Boost cursor filters by inserted_at only — boost ids and post ids
-  # live in different tables, so a row-tuple comparison would mix
-  # incompatible UUIDs. We accept that boosts inserted in the exact
-  # same microsecond as the boundary post may be re-shown; the
-  # render-layer dedupe in FeedList catches that case in practice.
   defp apply_boost_cursor(query, nil), do: query
 
-  defp apply_boost_cursor(query, {:older, ia, _id}) do
-    where(query, [b], b.inserted_at < ^ia)
+  defp apply_boost_cursor(query, {:older, ia, id}) do
+    where(query, [b], fragment("(?, ?) < (?, ?)", b.inserted_at, b.id, ^ia, type(^id, Ecto.UUID)))
   end
 
-  defp apply_boost_cursor(query, {:newer, ia, _id}) do
-    where(query, [b], b.inserted_at > ^ia)
+  defp apply_boost_cursor(query, {:newer, ia, id}) do
+    where(query, [b], fragment("(?, ?) > (?, ?)", b.inserted_at, b.id, ^ia, type(^id, Ecto.UUID)))
   end
 end
