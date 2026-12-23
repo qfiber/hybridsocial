@@ -93,6 +93,25 @@ defmodule Hybridsocial.Federation.AnnounceFetchTest do
     assert first == "#{@host}/w/1"
   end
 
+  test "a video loaded late isn't put on top of Home as new", ctx do
+    {:ok, _} = Social.follow(ctx.follower.id, ctx.channel.id)
+    serve_video()
+    {:ok, boost} = announce()
+
+    post = Repo.get!(Post, boost.post_id)
+    assert post.inserted_at == post.published_at
+    # The boost itself is new.
+    assert DateTime.after?(boost.inserted_at, post.inserted_at)
+  end
+
+  test "a date in the future is not taken over", ctx do
+    {:ok, _} = Social.follow(ctx.follower.id, ctx.channel.id)
+    serve_video(%{"published" => "2999-01-01T00:00:00Z"})
+    {:ok, boost} = announce()
+
+    assert DateTime.before?(Repo.get!(Post, boost.post_id).inserted_at, ~U[2999-01-01 00:00:00Z])
+  end
+
   test "nothing is fetched for a booster nobody here follows" do
     Req.Test.stub(__MODULE__, fn _conn -> flunk("fetched") end)
 

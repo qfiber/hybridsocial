@@ -377,6 +377,7 @@ defmodule Hybridsocial.Federation.Inbox do
           |> Post.create_changeset(insert_attrs, has_media: remote_media?(ap_object))
           |> maybe_put_published_at(post_attrs["published_at"])
           |> maybe_put_content_html(post_attrs["content_html"])
+          |> then(&if(opts[:fetched], do: backdate(&1), else: &1))
           |> Repo.insert()
 
         # Persist any attachments alongside the post — these become
@@ -402,7 +403,7 @@ defmodule Hybridsocial.Federation.Inbox do
             # parent_ap_id) and the client drops them anyway. Backfilled thread
             # ancestors never reach this path, so old posts don't masquerade as
             # new.
-            if is_nil(parent_ap_id) and Keyword.get(opts, :stream, true),
+            if is_nil(parent_ap_id) and not Keyword.get(opts, :fetched, false),
               do: stream_remote_post(post)
 
             # Thread-bump the ancestors if we linked a local parent —
@@ -879,8 +880,8 @@ defmodule Hybridsocial.Federation.Inbox do
          {:ok, create} <- run_validation(create),
          {:ok, %{"object" => object}} <- run_mrf(create),
          %{"visibility" => "public"} <- ActivityMapper.to_post(object),
-         # It may be old, so it isn't announced to live feeds as new.
-         {:ok, %Post{} = post} <- handle_create_post(author, object, stream: false) do
+         # It may be old, so it isn't shown as new.
+         {:ok, %Post{} = post} <- handle_create_post(author, object, fetched: true) do
       {:ok, post}
     else
       _ -> {:error, :post_not_found}
@@ -1618,6 +1619,7 @@ defmodule Hybridsocial.Federation.Inbox do
                  |> Post.create_changeset(insert_attrs, has_media: remote_media?(object))
                  |> maybe_put_published_at(post_attrs["published_at"])
                  |> maybe_put_content_html(post_attrs["content_html"])
+                 |> backdate()
                  |> Repo.insert() do
               {:ok, parent_post} ->
                 # Persist any media attachments from the backfilled
@@ -1697,6 +1699,15 @@ defmodule Hybridsocial.Federation.Inbox do
     # chronological slot. Replies to known local roots will bump those
     # roots separately below.
     |> Ecto.Changeset.put_change(:last_activity_at, published_at)
+  end
+
+  # Home goes by `inserted_at`, so a post we went and fetched takes its own date.
+  defp backdate(changeset) do
+    published_at = Ecto.Changeset.get_field(changeset, :published_at)
+
+    if published_at && DateTime.before?(published_at, DateTime.utc_now()),
+      do: Ecto.Changeset.put_change(changeset, :inserted_at, published_at),
+      else: changeset
   end
 
   defp normalize_object(%{"id" => id}) when is_binary(id), do: %{"id" => id}
