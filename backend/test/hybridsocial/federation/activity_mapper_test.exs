@@ -197,12 +197,10 @@ defmodule Hybridsocial.Federation.ActivityMapperTest do
       assert ActivityMapper.to_reaction_type("😡") == "angry"
     end
 
-    test "maps care emoji to care" do
-      assert ActivityMapper.to_reaction_type("🤗") == "care"
-    end
-
-    test "maps wtf emoji to wtf" do
-      assert ActivityMapper.to_reaction_type("😱") == "wtf"
+    test "maps emoji we no longer offer to like" do
+      for emoji <- ~w(🤗 🥰 🤯 😱) do
+        assert ActivityMapper.to_reaction_type(emoji) == "like"
+      end
     end
 
     test "defaults to like for unknown emoji" do

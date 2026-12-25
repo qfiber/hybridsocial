@@ -12,14 +12,12 @@
     onselect: (emoji: string) => void;
   } = $props();
 
-  // The fixed 7 default reactions every user can pick. The user-asked
-  // canonical set: thumbs-up Like, ❤ Love, 🤯 Wow, 🥰 Care, 😡 Angry,
+  // The fixed 5 default reactions every user can pick. The user-asked
+  // canonical set: thumbs-up Like, ❤ Love, 😡 Angry,
   // 😢 Sad, 😂 LOL.
   let defaultReactions = $derived([
     { emoji: '\u{1F44D}', type: 'like', label: $t('reaction.like') },
     { emoji: '\u{2764}\u{FE0F}', type: 'love', label: $t('reaction.love') },
-    { emoji: '\u{1F92F}', type: 'wow', label: $t('reaction.wow') },
-    { emoji: '\u{1F970}', type: 'care', label: $t('reaction.care') },
     { emoji: '\u{1F621}', type: 'angry', label: $t('reaction.angry') },
     { emoji: '\u{1F622}', type: 'sad', label: $t('reaction.sad') },
     { emoji: '\u{1F602}', type: 'lol', label: $t('reaction.lol') },
@@ -101,13 +99,13 @@
 
 <style>
   .reaction-picker {
-    /* Two rows of 7 — first row is the default reactions every user
+    /* Rows of 5 — first row is the default reactions every user
        can pick, second row is the premium-tier reactions (muted +
        disabled for free-tier users). When the premium catalog hasn't
        loaded yet (or is empty) the second row collapses, keeping the
        picker the same width as a single-row default set. */
     display: grid;
-    grid-template-columns: repeat(7, auto);
+    grid-template-columns: repeat(5, auto);
     align-items: center;
     gap: var(--space-1);
     padding: var(--space-2);

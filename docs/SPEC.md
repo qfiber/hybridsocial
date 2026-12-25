@@ -389,7 +389,7 @@ reactions
   id              UUID PRIMARY KEY
   post_id         UUID REFERENCES posts
   identity_id     UUID REFERENCES identities
-  type            ENUM (like, love, care, angry, sad, lol, wtf)
+  type            TEXT (like, love, angry, sad, lol, or a premium shortcode)
   created_at      TIMESTAMP
   UNIQUE (post_id, identity_id)  -- one reaction per user per post
 ```
@@ -1560,9 +1560,9 @@ Per-user, per-notification-type, per-channel configuration. Stored in `notificat
 
 ### 15.1 Reactions
 
-7 default types: like, love, care, angry, sad, lol, wtf
+5 default types: like, love, angry, sad, lol
 
-Premium users: up to 14 custom reactions (7 default + 7 instance-defined or user-defined).
+Premium users: up to 12 reactions (5 default + 7 instance-defined).
 
 One reaction per user per post. Changing reaction replaces the previous one.
 

@@ -75,8 +75,6 @@
   const DEFAULT_REACTION_EMOJI: Record<string, string> = {
     like: '\u{1F44D}',
     love: '\u{2764}\u{FE0F}',
-    wow: '\u{1F92F}',
-    care: '\u{1F970}',
     angry: '\u{1F621}',
     sad: '\u{1F622}',
     lol: '\u{1F602}',
@@ -295,7 +293,7 @@
   }
 
   // Heart button: a single click toggles the default thumbs-up,
-  // hover/long-press opens the full reaction picker (7 default + 7
+  // hover/long-press opens the full reaction picker (5 default + 7
   // premium for premium tiers).
   function handleHeartClick() {
     if (!onreact || !current?.id) return;

@@ -14,8 +14,6 @@
   const REACTION_EMOJI: Record<string, string> = {
     like: '\u{1F44D}',
     love: '\u{2764}\u{FE0F}',
-    wow: '\u{1F92F}',
-    care: '\u{1F970}',
     angry: '\u{1F621}',
     sad: '\u{1F622}',
     lol: '\u{1F602}',
