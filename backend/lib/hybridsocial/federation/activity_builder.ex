@@ -197,7 +197,7 @@ defmodule Hybridsocial.Federation.ActivityBuilder do
 
   # --- EmojiReact (Pleroma extension, accepted by Mastodon as Like) ---
   #
-  # Used for non-default reactions (love/care/wow/sad/angry/lol/...).
+  # Used for non-default reactions (love/sad/angry/lol/...).
   # Peers that don't speak EmojiReact still treat the activity as a
   # Like because the shape is identical apart from `type` + `content`.
   def build_emoji_react(identity, post, emoji) do

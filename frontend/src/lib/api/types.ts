@@ -323,7 +323,7 @@ export interface Notification {
   target_id?: string | null;
   target_type?: 'post' | 'group' | 'page' | null;
   // For type === 'reaction': the actor's current reaction emoji code
-  // (one of the canonical 7 like/love/wow/care/angry/sad/lol, or a
+  // (one of the canonical 5 like/love/angry/sad/lol, or a
   // premium shortcode). Null if the actor since cleared their react.
   reaction_type?: string | null;
 }

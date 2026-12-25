@@ -15,9 +15,6 @@ defmodule Hybridsocial.Federation.ActivityMapper do
     "😭" => "sad",
     "😡" => "angry",
     "😠" => "angry",
-    "🤗" => "care",
-    "😱" => "wtf",
-    "😲" => "wtf",
     "👍" => "like",
     "⭐" => "like"
   }

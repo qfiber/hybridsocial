@@ -251,8 +251,8 @@ docker compose exec crowdsec cscli decisions delete --ip 203.0.113.7
 
 **Posting.** Markdown (level depends on the account's tier), media, polls, content warnings,
 quotes, boosts, edits, drafts, scheduled posts, self-deleting timed posts, stories, bookmarks,
-pins, lists, hashtags, custom emoji. Seven reaction types (like, love, care, angry, sad, lol,
-wow). Post translation through a configurable provider (LibreTranslate by default).
+pins, lists, hashtags, custom emoji. Five reaction types (like, love, angry, sad, lol) plus an
+admin-picked premium set. Post translation through a configurable provider (LibreTranslate by default).
 
 **Communities.** Groups (public, private, local-only; open, screening, approval or invite-only
 joins; member/moderator/admin/owner roles). Pages are separate organization identities with

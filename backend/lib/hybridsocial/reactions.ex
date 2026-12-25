@@ -2,10 +2,10 @@ defmodule Hybridsocial.Reactions do
   @moduledoc """
   Public API for the premium reaction emoji catalog.
 
-  Default reactions (the fixed 7 in `@default_reactions`) are
+  Default reactions (the fixed 5 in `@default_reactions`) are
   available to every user and require no DB lookup. Premium
   reactions are admin-curated and capped at 7 entries — combined
-  ceiling is 14 reactions per message that a premium user can pick
+  ceiling is 12 reactions per message that a premium user can pick
   from.
   """
   import Ecto.Query
@@ -13,7 +13,7 @@ defmodule Hybridsocial.Reactions do
   alias Hybridsocial.Reactions.PremiumReactionEmoji
   alias Hybridsocial.Repo
 
-  @default_reactions ~w(like love care angry sad lol wow)
+  @default_reactions ~w(like love angry sad lol)
   @max_premium 7
 
   @doc "List of always-available reaction shortcodes."

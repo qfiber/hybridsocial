@@ -3,7 +3,7 @@
 // picker (when rendering selectable options) and the message bubble
 // (when rendering already-applied reactions).
 //
-// The default 7 are baked in. Premium reactions come from the
+// The default 5 are baked in. Premium reactions come from the
 // admin-curated catalog at /api/v1/premium_reactions; we cache the
 // fetch in-memory so every bubble doesn't fire its own request.
 
@@ -17,11 +17,9 @@ export type ResolvedReaction =
 const DEFAULT_EMOJI: Record<string, string> = {
   like: '\u{1F44D}',
   love: '\u{2764}\u{FE0F}',
-  care: '\u{1F917}',
   angry: '\u{1F621}',
   sad: '\u{1F622}',
   lol: '\u{1F602}',
-  wow: '\u{1F92F}',
 };
 
 let catalogPromise: Promise<PremiumReactionsResponse> | null = null;

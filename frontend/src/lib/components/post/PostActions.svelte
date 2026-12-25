@@ -51,7 +51,7 @@
       (post.group ? 'group' : post.page ? 'page' : 'profile'),
   );
 
-  // Canonical 7 default reactions — must match ReactionPicker.svelte
+  // Canonical 5 default reactions — must match ReactionPicker.svelte
   // exactly so a click on 👍 doesn't display as 😀 elsewhere on the
   // card (the stacked summary chip, the user's "current reaction"
   // mark, the floating-emoji animation on tap, and the Reactions
@@ -59,8 +59,6 @@
   const reactionEmojis: Record<string, string> = {
     like: '\u{1F44D}', // 👍
     love: '\u{2764}\u{FE0F}', // ❤️
-    wow: '\u{1F92F}', // 🤯
-    care: '\u{1F970}', // 🥰
     angry: '\u{1F621}', // 😡
     sad: '\u{1F622}', // 😢
     lol: '\u{1F602}', // 😂
@@ -416,14 +414,12 @@
     applyTapReaction();
   }
 
-  // The default 7 reactions every user can pick. Mirrors the canonical
+  // The default 5 reactions every user can pick. Mirrors the canonical
   // list in ReactionPicker.svelte / reactionEmojis above — keep all
   // three in sync.
   let defaultRadialReactions = $derived<Array<{ type: string; emoji: string; label: string; image?: string | null }>>([
     { type: 'like', emoji: '\u{1F44D}', label: $t('reaction.like') },
     { type: 'love', emoji: '\u{2764}\u{FE0F}', label: $t('reaction.love') },
-    { type: 'wow', emoji: '\u{1F92F}', label: $t('reaction.wow') },
-    { type: 'care', emoji: '\u{1F970}', label: $t('reaction.care') },
     { type: 'angry', emoji: '\u{1F621}', label: $t('reaction.angry') },
     { type: 'sad', emoji: '\u{1F622}', label: $t('reaction.sad') },
     { type: 'lol', emoji: '\u{1F602}', label: $t('reaction.lol') },
@@ -433,7 +429,7 @@
   // `custom_emoji` — same gate the desktop ReactionPicker uses. The
   // radial layout adapts its radius to the count, so this can grow
   // up to a sensible cap without crowding the arc.
-  const RADIAL_MAX = 14;
+  const RADIAL_MAX = 12;
   let isPremiumUser = $derived(!!$currentUser?.limits?.custom_emoji);
   let radialReactions = $derived.by(() => {
     if (!isPremiumUser) return defaultRadialReactions;

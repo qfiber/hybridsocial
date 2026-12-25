@@ -5,7 +5,7 @@ defmodule Hybridsocial.Social.Reaction do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
-  @valid_types ~w(like love care angry sad lol wow)
+  @valid_types ~w(like love angry sad lol)
 
   schema "reactions" do
     field :type, :string
@@ -39,7 +39,7 @@ defmodule Hybridsocial.Social.Reaction do
     if custom_emoji_allowed do
       # Premium users: allow standard types or custom emoji shortcodes (e.g. :fire:)
       changeset
-      |> validate_format(:type, ~r/\A([a-z]+|:[a-zA-Z0-9_]+:)\z/,
+      |> validate_format(:type, ~r/\A([a-z0-9_]+|:[a-zA-Z0-9_]+:)\z/,
         message: "must be a valid reaction type or custom emoji shortcode"
       )
     else

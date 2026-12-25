@@ -250,7 +250,7 @@ defmodule HybridsocialWeb.Api.V1.StatusController do
     end
   end
 
-  @valid_reaction_types ~w(like love care angry sad lol wow)
+  @valid_reaction_types ~w(like love angry sad lol)
 
   # POST /api/v1/statuses/:id/translate
   def translate(conn, %{"id" => id} = params) do
@@ -372,7 +372,7 @@ defmodule HybridsocialWeb.Api.V1.StatusController do
 
       true ->
         # Standard reaction or premium-catalog shortcode — both are
-        # bare strings of `[a-z]+` and pass `Reaction.changeset`'s
+        # bare strings of `[a-z0-9_]+` and pass `Reaction.changeset`'s
         # custom_emoji_allowed format when the user is premium.
         do_react(conn, id, identity.id, type, custom_emoji_allowed, params)
     end

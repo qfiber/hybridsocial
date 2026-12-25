@@ -1,8 +1,8 @@
 <script lang="ts">
   // Touch reaction tray. Replaces the earlier radial dial: a rounded
   // panel of emoji that pops above the like button with a pointer tail
-  // aimed at it. A grid fits any reaction count (7 default, up to the
-  // premium 14) at any screen width without the arc-vs-width overlap the
+  // aimed at it. A grid fits any reaction count (5 default, up to the
+  // premium 12) at any screen width without the arc-vs-width overlap the
   // dial suffered. PostActions owns the touch handlers and passes the
   // button centre (originX/originY) and the live finger position; we map
   // that to a highlighted cell and bubble it back through
@@ -71,18 +71,18 @@
   const PAD = 10;
   const BORDER = 1;
 
-  // Cell size shrinks a touch for the dense premium set so two rows of
-  // seven still fit comfortably on a 320px phone.
-  // Up to 7 per row; a second row opens once we pass 7.
-  let cols = $derived(Math.min(reactions.length, 7));
-  let rows = $derived(Math.max(1, Math.ceil(reactions.length / 7)));
+  // Cell size shrinks a touch for the dense premium set so rows of
+  // five still fit comfortably on a 320px phone.
+  // Up to 5 per row; a second row opens once we pass 5.
+  let cols = $derived(Math.min(reactions.length, 5));
+  let rows = $derived(Math.max(1, Math.ceil(reactions.length / 5)));
 
   // Cell size: a comfortable default, but never so large that the row
-  // overflows the viewport. On a 320px phone the 7-wide premium row must
+  // overflows the viewport. On a 320px phone the 5-wide premium row must
   // still fit inside the edge margins, so we cap the cell to the width
   // the screen can actually give each column.
   let cellSize = $derived.by(() => {
-    const preferred = reactions.length <= 7 ? 46 : 44;
+    const preferred = reactions.length <= 5 ? 46 : 44;
     const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
     const available = vw - EDGE_MARGIN * 2 - PAD * 2 - BORDER * 2 - GAP * (cols - 1);
     const maxCell = Math.floor(available / cols);

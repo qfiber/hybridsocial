@@ -83,11 +83,9 @@
         <div class="hero-card hero-card-reactions" class:float-a={floatingReady}>
           <div class="reaction-row"><span>👍</span> {$t('reaction.like')}</div>
           <div class="reaction-row"><span>❤️</span> {$t('reaction.love')}</div>
-          <div class="reaction-row"><span>🥰</span> {$t('reaction.care')}</div>
           <div class="reaction-row"><span>😡</span> {$t('reaction.angry')}</div>
           <div class="reaction-row"><span>😢</span> {$t('reaction.sad')}</div>
           <div class="reaction-row"><span>😂</span> {$t('reaction.lol')}</div>
-          <div class="reaction-row"><span>😮</span> {$t('reaction.wow')}</div>
         </div>
 
         <div class="hero-card hero-card-post" class:float-b={floatingReady}>

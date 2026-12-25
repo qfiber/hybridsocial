@@ -228,6 +228,27 @@ defmodule HybridsocialWeb.Api.V1.StatusControllerTest do
       response = json_response(conn, 200)
       assert response["type"] == "love"
     end
+
+    test "accepts every premium reaction in the default catalog", %{
+      conn: conn,
+      identity: identity
+    } do
+      {:ok, post} = Posts.create_post(identity.id, %{"content" => "React to me"})
+      catalog = conn |> get("/api/v1/premium_reactions") |> json_response(200)
+      shortcodes = Enum.map(catalog["premium"], & &1["shortcode"])
+
+      assert Enum.map(catalog["premium"], & &1["character"]) == ~w(😝 💔 🤔 🤮 🤦)
+
+      for type <- shortcodes do
+        conn = post(conn, "/api/v1/statuses/#{post.id}/react", %{"type" => type})
+        assert json_response(conn, 200)["type"] == type
+      end
+
+      for type <- ~w(care wow fire cool pray) do
+        conn = post(conn, "/api/v1/statuses/#{post.id}/react", %{"type" => type})
+        assert json_response(conn, 422)["error"] == "reaction.invalid_type"
+      end
+    end
   end
 
   describe "DELETE /api/v1/statuses/:id/react" do
