@@ -52,7 +52,7 @@ defmodule HybridsocialWeb.Api.V1.Admin.SitePagesController do
           conn |> put_status(:not_found) |> json(%{error: "page.not_found"})
 
         page ->
-          attrs = Map.take(params, ["title", "body_markdown", "published"])
+          attrs = Map.take(params, ["title", "body_markdown", "translations", "published"])
 
           case SitePages.update_page(page, attrs, admin_id) do
             {:ok, updated} ->
@@ -86,6 +86,7 @@ defmodule HybridsocialWeb.Api.V1.Admin.SitePagesController do
       title: page.title,
       body_markdown: page.body_markdown,
       body_html: page.body_html,
+      translations: page.translations,
       published: page.published,
       last_edited_by: page.last_edited_by,
       updated_at: page.updated_at,

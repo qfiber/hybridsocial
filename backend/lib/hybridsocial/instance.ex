@@ -298,8 +298,11 @@ defmodule Hybridsocial.Instance do
   end
 
   defp valid_translation?({code, translation}) do
-    code != "en" and code =~ ~r/\A[a-z]{2,3}\z/ and valid_rule_text?(translation)
+    translation_code?(code) and valid_rule_text?(translation)
   end
+
+  @doc "A bare language code other than \"en\", which is what translations are made from."
+  def translation_code?(code), do: code != "en" and code =~ ~r/\A[a-z]{2,3}\z/
 
   defp valid_rule_text?(%{"text" => text, "hint" => hint})
        when is_binary(text) and is_binary(hint),

@@ -4,6 +4,7 @@ export interface PublicSitePage {
   slug: string;
   title: string;
   body_html: string;
+  translations: Record<string, { title: string; body_html: string }>;
   published: boolean;
   updated_at: string | null;
 }

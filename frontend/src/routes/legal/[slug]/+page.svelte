@@ -6,16 +6,20 @@
   import type { InstanceRule } from '$lib/api/types.js';
   import HostingPromo from '$lib/components/marketing/HostingPromo.svelte';
   import RulesList from '$lib/components/ui/RulesList.svelte';
-  import { t } from '$lib/stores/i18n.js';
+  import { t, locale } from '$lib/stores/i18n.js';
   import { instanceName } from '$lib/stores/instance.js';
 
-  let sitePage: PublicSitePage | null = $state(null);
+  let sitePage = $state<PublicSitePage | null>(null);
   let rules: InstanceRule[] = $state([]);
   let loading = $state(true);
   let notFound = $state(false);
 
   let slug = $derived(page.params.slug);
   let isAbout = $derived(slug === 'about');
+  let translated = $derived(sitePage?.translations[$locale]);
+  let title = $derived(translated?.title ?? sitePage?.title);
+  let bodyHtml = $derived(translated?.body_html ?? sitePage?.body_html);
+  let textLang = $derived(translated ? $locale : 'en');
 
   // Re-fetch whenever the slug changes. SvelteKit reuses this component
   // when navigating between /legal/privacy and /legal/terms, so onMount
@@ -57,35 +61,35 @@
 </script>
 
 <svelte:head>
-  <title>{sitePage?.title || 'Page'} - {$instanceName}</title>
+  <title>{title ? `${title} - ` : ''}{$instanceName}</title>
 </svelte:head>
 
 {#if loading}
-  <div class="page-loading">Loading...</div>
+  <div class="page-loading">{$t('common.loading')}</div>
 {:else if notFound || !sitePage}
   <div class="page-not-found">
-    <h1>Page not found</h1>
-    <p>This page doesn't exist.</p>
-    <a href="/">Back to home</a>
+    <h1>{$t('legal.not_found')}</h1>
+    <p>{$t('legal.not_found_hint')}</p>
+    <a href="/">{$t('legal.back_home')}</a>
   </div>
-{:else if !sitePage.body_html}
+{:else if !bodyHtml}
   <article class="site-page">
-    <h1 class="site-page-title">{sitePage.title}</h1>
+    <h1 class="site-page-title" dir="auto" lang={textLang}>{title}</h1>
     <div class="page-placeholder">
-      <p>This page hasn't been written yet. The server administrator will publish it soon.</p>
-      <a href="/">Back to home</a>
+      <p>{$t('legal.not_written')}</p>
+      <a href="/">{$t('legal.back_home')}</a>
     </div>
   </article>
 {:else}
   <article class="site-page">
-    <h1 class="site-page-title">{sitePage.title}</h1>
+    <h1 class="site-page-title" dir="auto" lang={textLang}>{title}</h1>
     {#if sitePage.updated_at}
       <p class="site-page-updated">
-        Last updated: {new Date(sitePage.updated_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
+        {$t('legal.updated', { date: new Date(sitePage.updated_at).toLocaleDateString($locale, { year: 'numeric', month: 'long', day: 'numeric' }) })}
       </p>
     {/if}
-    <div class="site-page-body">
-      {@html sitePage.body_html}
+    <div class="site-page-body" dir="auto" lang={textLang}>
+      {@html bodyHtml}
     </div>
 
     {#if isAbout && rules.length > 0}
