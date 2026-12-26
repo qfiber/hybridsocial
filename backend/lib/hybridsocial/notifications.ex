@@ -14,6 +14,9 @@ defmodule Hybridsocial.Notifications do
   # Notifications CRUD
   # ---------------------------------------------------------------------------
 
+  # Decisions about the recipient's own content reach them even if they muted the moderator.
+  @moderation_notices ~w(moderation_takedown moderation_sensitive appeal_approved appeal_rejected)
+
   def create_notification(attrs) do
     recipient_id = attrs[:recipient_id] || attrs["recipient_id"]
     actor_id = attrs[:actor_id] || attrs["actor_id"]
@@ -22,7 +25,8 @@ defmodule Hybridsocial.Notifications do
       recipient_id == actor_id ->
         {:ok, :skipped}
 
-      Hybridsocial.Social.muted?(recipient_id, actor_id) ->
+      (attrs[:type] || attrs["type"]) not in @moderation_notices and
+          Hybridsocial.Social.muted?(recipient_id, actor_id) ->
         {:ok, :skipped}
 
       # Their own server notifies them.
@@ -577,6 +581,8 @@ defmodule Hybridsocial.Notifications do
       "admin" -> "Admin notification"
       "moderation_takedown" -> "Your content was removed"
       "moderation_sensitive" -> "Your post was marked as sensitive"
+      "appeal_approved" -> "Your appeal was approved"
+      "appeal_rejected" -> "Your appeal was declined"
       "verification_approved" -> "Your account is verified"
       "verification_rejected" -> "Your verification request was declined"
       _ -> "New notification"
@@ -640,6 +646,9 @@ defmodule Hybridsocial.Notifications do
 
       "moderation_sensitive" ->
         "A moderator marked your post as sensitive, open to see why and how to appeal"
+
+      type when type in ~w(appeal_approved appeal_rejected) ->
+        "A moderator reviewed your appeal, open to see the answer"
 
       "verification_approved" ->
         "Staff approved your verification request"

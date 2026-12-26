@@ -9,6 +9,8 @@ export const SEGMENTS = {
   updates: [
     'moderation_takedown',
     'moderation_sensitive',
+    'appeal_approved',
+    'appeal_rejected',
     'verification_approved',
     'verification_rejected',
     'group_invite',

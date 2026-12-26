@@ -16,6 +16,8 @@ export interface Takedown {
   /** ISO timestamp after which an un-appealed takedown is permanently purged. */
   purge_after: string | null;
   created_at: string;
+  /** The newest appeal against it, if any. */
+  appeal?: TakedownAppeal;
 }
 
 // The appeal row created by POST /takedowns/:id/appeal (Appeal serializer).
@@ -32,8 +34,14 @@ export interface TakedownAppeal {
   created_at: string;
 }
 
-export function getMyTakedowns(): Promise<Takedown[]> {
-  return api.get<{ data: Takedown[] }>('/api/v1/takedowns').then((r) => r.data);
+export async function getMyTakedowns(): Promise<Takedown[]> {
+  const [takedowns, appeals] = await Promise.all([
+    api.get<{ data: Takedown[] }>('/api/v1/takedowns', { limit: '100' }),
+    // Only adds the moderators' answers; the list stands without it.
+    api.get<{ data: TakedownAppeal[] }>('/api/v1/appeals', { limit: '100' }).catch(() => ({ data: [] })),
+  ]);
+  // Appeals come newest first.
+  return takedowns.data.map((td) => ({ ...td, appeal: appeals.data.find((a) => a.takedown_id === td.id) }));
 }
 
 export function appealTakedown(id: string, reason: string): Promise<TakedownAppeal> {

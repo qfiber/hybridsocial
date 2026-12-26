@@ -2530,7 +2530,7 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
             response: response
           })
 
-          send_appeal_outcome_email(appeal, response, :approved)
+          notify_appeal_outcome(appeal, admin_id, response, :approved)
 
           conn |> put_status(:ok) |> json(%{data: serialize_appeal(appeal)})
 
@@ -2560,7 +2560,7 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
             response: response
           })
 
-          send_appeal_outcome_email(appeal, response, :rejected)
+          notify_appeal_outcome(appeal, admin_id, response, :rejected)
 
           conn |> put_status(:ok) |> json(%{data: serialize_appeal(appeal)})
 
@@ -4398,10 +4398,16 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
     end)
   end
 
-  # Appeal notifications share the same pattern as account approvals:
-  # async, fire-and-forget, skip if SMTP is unavailable. `outcome`
-  # selects the template (`:approved` or `:rejected`).
-  defp send_appeal_outcome_email(appeal, response, outcome) do
+  # In-app and push, plus the email, which shares the pattern of account
+  # approvals: async, fire-and-forget, skip if SMTP is unavailable. `outcome`
+  # selects the texts (`:approved` or `:rejected`).
+  defp notify_appeal_outcome(appeal, admin_id, response, outcome) do
+    Hybridsocial.Notifications.create_notification(%{
+      recipient_id: appeal.identity_id,
+      actor_id: admin_id,
+      type: "appeal_#{outcome}"
+    })
+
     Task.Supervisor.start_child(Hybridsocial.TaskSupervisor, fn ->
       with identity when not is_nil(identity) <- Accounts.get_identity(appeal.identity_id),
            user when not is_nil(user) <- Accounts.get_user_by_identity(appeal.identity_id),

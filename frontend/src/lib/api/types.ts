@@ -313,6 +313,8 @@ export interface Notification {
     | 'admin'
     | 'moderation_takedown'
     | 'moderation_sensitive'
+    | 'appeal_approved'
+    | 'appeal_rejected'
     | 'verification_approved'
     | 'verification_rejected';
   created_at: string;
