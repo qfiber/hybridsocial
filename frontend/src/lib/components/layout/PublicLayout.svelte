@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
-  import { instanceName } from '$lib/stores/instance.js';
+  import HeaderLogo from '$lib/components/ui/HeaderLogo.svelte';
   import { t } from '$lib/stores/i18n.js';
 
   let { children }: { children: Snippet } = $props();
@@ -22,7 +22,7 @@
 </script>
 
 <header class="public-header">
-  <a class="public-brand" href={loginHref}>{$instanceName}</a>
+  <HeaderLogo href={loginHref} />
   <nav class="public-nav" aria-label={$t('auth.login')}>
     <a class="public-link" href={loginHref}>{$t('auth.login')}</a>
     <a class="public-link public-link-primary" href="/register">{$t('auth.register')}</a>
@@ -47,16 +47,6 @@
     padding-inline: var(--space-4);
     background: var(--color-surface-base, #fff);
     border-block-end: 1px solid var(--color-border);
-  }
-
-  .public-brand {
-    min-width: 0;
-    overflow: hidden;
-    font-weight: 700;
-    color: var(--color-primary);
-    text-decoration: none;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .public-nav {
