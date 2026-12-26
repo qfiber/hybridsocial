@@ -565,7 +565,7 @@ export function approveQueueItem(id: string): Promise<ModerationQueueItem> {
   return api.post<{ data: ModerationQueueItem }>(`/api/v1/admin/moderation_queue/${id}/approve`).then(r => r.data);
 }
 
-export function rejectQueueItem(id: string, reason?: string): Promise<ModerationQueueItem> {
+export function rejectQueueItem(id: string, reason: string): Promise<ModerationQueueItem> {
   return api.post<{ data: ModerationQueueItem }>(`/api/v1/admin/moderation_queue/${id}/reject`, { reason }).then(r => r.data);
 }
 
@@ -646,12 +646,14 @@ export function adminGetPost(id: string): Promise<Record<string, unknown>> {
   return api.get(`/api/v1/admin/posts/${id}`);
 }
 
-export function adminDeletePost(id: string, reason?: string): Promise<void> {
-  return api.delete(`/api/v1/admin/posts/${id}`, reason ? { reason } : undefined);
+// The author gets the reason as a notice they can appeal. The server requires it.
+export function adminDeletePost(id: string, reason: string): Promise<void> {
+  return api.delete(`/api/v1/admin/posts/${id}`, { reason });
 }
 
-export function adminForceSensitive(id: string): Promise<void> {
-  return api.post(`/api/v1/admin/posts/${id}/sensitive`);
+// The reason is required here too, and the author can't lift the mark.
+export function adminForceSensitive(id: string, reason: string): Promise<void> {
+  return api.post(`/api/v1/admin/posts/${id}/sensitive`, { reason });
 }
 
 export function adminRemoveSensitive(id: string): Promise<void> {

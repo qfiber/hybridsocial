@@ -312,6 +312,7 @@ export interface Notification {
     | 'report'
     | 'admin'
     | 'moderation_takedown'
+    | 'moderation_sensitive'
     | 'verification_approved'
     | 'verification_rejected';
   created_at: string;
@@ -744,14 +745,16 @@ export interface Webhook {
 
 export interface Appeal {
   id: string;
-  user: Identity;
+  account: Pick<Identity, 'id' | 'handle' | 'display_name'> | null;
+  /** The staff decision being appealed; null for account-level appeals. */
+  takedown: { target_type: string; target_id: string; reason: string } | null;
   action_type: string;
   reason: string;
   response: string | null;
   status: 'pending' | 'approved' | 'rejected';
-  submitted_at: string;
-  resolved_at: string | null;
-  resolved_by: Identity | null;
+  created_at: string;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
 }
 
 export interface ModerationNote {

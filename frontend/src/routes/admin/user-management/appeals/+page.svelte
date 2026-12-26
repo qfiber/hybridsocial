@@ -4,6 +4,7 @@
   import Modal from '$lib/components/ui/Modal.svelte';
   import { getAppeals, approveAppeal, rejectAppeal } from '$lib/api/admin.js';
   import type { Appeal } from '$lib/api/types.js';
+  import { t } from '$lib/stores/i18n.js';
 
   const statusTabs = [
     { id: 'pending', label: 'Pending' },
@@ -121,12 +122,20 @@
         <div class="appeal-card card">
           <div class="appeal-header">
             <div class="appeal-user">
-              <strong>@{appeal.user.handle}</strong>
+              <strong>@{appeal.account?.handle ?? '?'}</strong>
               <span class="badge-type">{appeal.action_type.replace(/_/g, ' ')}</span>
               <span class="status-badge status-{appeal.status}">{appeal.status}</span>
             </div>
-            <span class="appeal-date text-secondary">{formatDate(appeal.submitted_at)}</span>
+            <span class="appeal-date text-secondary">{formatDate(appeal.created_at)}</span>
           </div>
+          {#if appeal.takedown}
+            <div class="appeal-response">
+              <strong>{$t('admin_appeals.staff_reason')}</strong> {appeal.takedown.reason}
+              {#if appeal.takedown.target_type === 'post' || appeal.takedown.target_type === 'post_sensitive'}
+                <a href="/admin/posts/{appeal.takedown.target_id}">{$t('admin_appeals.view_post')}</a>
+              {/if}
+            </div>
+          {/if}
           <div class="appeal-reason">
             <p>{appeal.reason}</p>
           </div>
@@ -160,7 +169,7 @@
 <Modal bind:open={responseModalOpen} title="{responseAction === 'approve' ? 'Approve' : 'Reject'} Appeal">
   {#if responseTarget}
     <p class="confirm-text">
-      {responseAction === 'approve' ? 'Approve' : 'Reject'} appeal from <strong>@{responseTarget.user.handle}</strong>
+      {responseAction === 'approve' ? 'Approve' : 'Reject'} appeal from <strong>@{responseTarget.account?.handle ?? '?'}</strong>
     </p>
     <div class="form-group">
       <label class="form-label" for="response-text">Response (optional)</label>

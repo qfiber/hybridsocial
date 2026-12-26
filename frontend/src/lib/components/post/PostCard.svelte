@@ -468,6 +468,10 @@
       post.content_html = updated.content_html;
       post.edited_at = updated.edited_at;
       post.spoiler_text = updated.spoiler_text;
+      // The server keeps a mark that staff set.
+      if (!editSensitive && !(editShowCW && editSpoilerText.trim()) && updated.sensitive) {
+        addToast(translate('post.sensitive_kept'), 'info');
+      }
       post.sensitive = updated.sensitive;
       post.media_attachments = updated.media_attachments;
       editing = false;

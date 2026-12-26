@@ -43,6 +43,7 @@
     group: 'mod_appeal.target_group',
     page: 'mod_appeal.target_page',
     post: 'mod_appeal.target_post',
+    post_sensitive: 'mod_appeal.target_post',
     media: 'mod_appeal.target_media',
     account_badge: 'mod_appeal.target_account_badge',
   };
@@ -155,11 +156,12 @@
   {:else}
     <ul class="mod-list">
       {#each takedowns as td (td.id)}
-        {@const days = daysUntilPurge(td.purge_after)}
+        {@const marked = td.target_type === 'post_sensitive'}
+        {@const days = marked ? null : daysUntilPurge(td.purge_after)}
         <li class="mod-card">
           <div class="mod-card-head">
             <span class="mod-target">{$t(targetKey(td.target_type))}</span>
-            <span class="mod-status mod-status-{td.status}">{$t(STATUS_KEY[td.status])}</span>
+            <span class="mod-status mod-status-{td.status}">{$t(marked && td.status === 'active' ? 'mod_appeal.status_sensitive' : STATUS_KEY[td.status])}</span>
           </div>
 
           {#if td.reason}
@@ -168,7 +170,7 @@
             <p class="mod-reason mod-reason-none">{$t('mod_appeal.no_reason')}</p>
           {/if}
 
-          <p class="mod-meta">{$t('mod_appeal.removed_at', { date: fmtDate(td.created_at) })}</p>
+          <p class="mod-meta">{$t(marked ? 'mod_appeal.marked_at' : 'mod_appeal.removed_at', { date: fmtDate(td.created_at) })}</p>
 
           {#if td.status === 'active'}
             {#if days !== null}
@@ -188,7 +190,7 @@
           {:else if td.status === 'appealed'}
             <p class="mod-note">{$t('mod_appeal.note_appealed')}</p>
           {:else if td.status === 'restored'}
-            <p class="mod-note mod-note-good">{$t('mod_appeal.note_restored')}</p>
+            <p class="mod-note mod-note-good">{$t(marked ? 'mod_appeal.note_unmarked' : 'mod_appeal.note_restored')}</p>
           {:else if td.status === 'purged'}
             <p class="mod-note mod-note-final">{$t('mod_appeal.note_purged')}</p>
           {/if}
@@ -198,10 +200,12 @@
   {/if}
 </div>
 
-<Modal open={appealing !== null} title={$t('mod_appeal.modal_title')} size="sm" onclose={closeAppeal}>
+<Modal open={appealing !== null} title={$t(appealing?.target_type === 'post_sensitive' ? 'mod_appeal.modal_title_sensitive' : 'mod_appeal.modal_title')} size="sm" onclose={closeAppeal}>
   {#if appealing}
     <p class="appeal-lead">
-      {$t('mod_appeal.modal_lead', { target: $t(targetKey(appealing.target_type)).toLowerCase() })}
+      {appealing.target_type === 'post_sensitive'
+        ? $t('mod_appeal.modal_lead_sensitive')
+        : $t('mod_appeal.modal_lead', { target: $t(targetKey(appealing.target_type)).toLowerCase() })}
     </p>
     <div class="appeal-field">
       <textarea

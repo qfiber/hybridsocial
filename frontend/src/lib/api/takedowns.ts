@@ -3,7 +3,7 @@ import { api } from './client.js';
 // A moderation takedown the current user owns — surfaced so they can see
 // why their content was removed and appeal it before the 60-day purge.
 // Contract mirrors AppealController.serialize_takedown/1.
-export type TakedownTargetType = 'group' | 'page' | 'post' | 'media' | 'account_badge';
+export type TakedownTargetType = 'group' | 'page' | 'post' | 'post_sensitive' | 'media' | 'account_badge';
 export type TakedownStatus = 'active' | 'appealed' | 'restored' | 'purged';
 
 export interface Takedown {

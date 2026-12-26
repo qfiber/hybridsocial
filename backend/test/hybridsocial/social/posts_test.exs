@@ -623,18 +623,121 @@ defmodule Hybridsocial.Social.PostsTest do
       assert td.status == "active"
     end
 
-    test "a removal without a reason does not open a takedown" do
+    test "an approved appeal restores the post with its media" do
+      author = create_user("td_author3", "td_author3@test.com")
+      admin = create_user("td_admin3", "td_admin3@test.com")
+      {:ok, post} = Posts.create_post(author.id, %{"content" => "post", "visibility" => "public"})
+
+      media =
+        %Hybridsocial.Media.MediaFile{}
+        |> Ecto.Changeset.change(
+          identity_id: author.id,
+          post_id: post.id,
+          content_type: "image/png",
+          file_size: 1,
+          storage_path: "td/restored.png"
+        )
+        |> Hybridsocial.Repo.insert!()
+
+      {:ok, deleted} = Posts.admin_delete_post(post.id, admin.id, "spam")
+      assert deleted.deleted_at
+
+      [td] = Hybridsocial.Moderation.list_takedowns_for_owner(author.id)
+
+      {:ok, appeal} =
+        Hybridsocial.Moderation.create_takedown_appeal(author.id, td.id, "this is not spam")
+
+      assert {:ok, _} = Hybridsocial.Moderation.approve_appeal(appeal.id, admin.id)
+      refute Hybridsocial.Repo.get(Hybridsocial.Social.Post, post.id).deleted_at
+      kept = Hybridsocial.Repo.get(Hybridsocial.Media.MediaFile, media.id)
+      assert kept.post_id == post.id and is_nil(kept.deleted_at)
+    end
+
+    test "a removal without a usable reason is refused" do
       author = create_user("td_author2", "td_author2@test.com")
       admin = create_user("td_admin2", "td_admin2@test.com")
 
       {:ok, post} = Posts.create_post(author.id, %{"content" => "post", "visibility" => "public"})
 
-      {:ok, _} = Posts.admin_delete_post(post.id, admin.id)
+      for reason <- [nil, "", "  a  ", %{}, String.duplicate("a", 5001)] do
+        assert {:error, :reason_required} = Posts.admin_delete_post(post.id, admin.id, reason)
+        assert {:error, :reason_required} = Posts.admin_force_sensitive(post.id, admin.id, reason)
+      end
 
-      refute Hybridsocial.Repo.get_by(Hybridsocial.Moderation.Takedown,
-               target_type: "post",
-               target_id: post.id
+      post = Hybridsocial.Repo.get(Hybridsocial.Social.Post, post.id)
+      refute post.deleted_at || post.sensitive
+    end
+  end
+
+  describe "admin_force_sensitive/3" do
+    alias Hybridsocial.Moderation
+
+    setup do
+      author = create_user("ns_author", "ns_author@test.com")
+      admin = create_user("ns_admin", "ns_admin@test.com")
+      {:ok, post} = Posts.create_post(author.id, %{"content" => "hm", "visibility" => "public"})
+      %{author: author, admin: admin, post: post}
+    end
+
+    test "notifies the author, and an approved appeal lifts the mark", ctx do
+      {:ok, _} = Posts.admin_force_sensitive(ctx.post.id, ctx.admin.id, "nudity")
+
+      assert [%{target_type: "post_sensitive", reason: "nudity", status: "active"} = td] =
+               Moderation.list_takedowns_for_owner(ctx.author.id)
+
+      assert Hybridsocial.Repo.get_by(Hybridsocial.Notifications.Notification,
+               recipient_id: ctx.author.id,
+               type: "moderation_sensitive",
+               target_id: ctx.post.id
              )
+
+      {:ok, appeal} = Moderation.create_takedown_appeal(ctx.author.id, td.id, "it is a statue")
+      assert {:ok, _} = Moderation.approve_appeal(appeal.id, ctx.admin.id)
+
+      refute Hybridsocial.Repo.get(Hybridsocial.Social.Post, ctx.post.id).sensitive
+      assert Moderation.get_takedown(td.id).status == "restored"
+    end
+
+    test "lifting the mark closes the notice, and re-marking a sensitive post opens none", ctx do
+      {:ok, _} = Posts.admin_force_sensitive(ctx.post.id, ctx.admin.id, "nudity")
+      {:ok, _} = Posts.admin_force_sensitive(ctx.post.id, ctx.admin.id, "nudity")
+      assert [td] = Moderation.list_takedowns_for_owner(ctx.author.id)
+
+      {:ok, _} = Posts.admin_remove_sensitive(ctx.post.id, ctx.admin.id)
+      assert Moderation.get_takedown(td.id).status == "restored"
+    end
+
+    test "the author can edit the text but not lift the mark until staff do", ctx do
+      {:ok, _} = Posts.admin_force_sensitive(ctx.post.id, ctx.admin.id, "nudity")
+      lift = %{"content" => "edited", "sensitive" => false}
+
+      assert {:ok, %{content: "edited", sensitive: true}} =
+               Posts.edit_post(ctx.post.id, ctx.author.id, lift)
+
+      # Still locked while an appeal waits, and after it is turned down.
+      [td] = Moderation.list_takedowns_for_owner(ctx.author.id)
+      {:ok, appeal} = Moderation.create_takedown_appeal(ctx.author.id, td.id, "it is a statue")
+      assert {:ok, %{sensitive: true}} = Posts.edit_post(ctx.post.id, ctx.author.id, lift)
+      {:ok, _} = Moderation.reject_appeal(appeal.id, ctx.admin.id)
+      assert {:ok, %{sensitive: true}} = Posts.edit_post(ctx.post.id, ctx.author.id, lift)
+
+      # Once staff lift it, the author's own mark is theirs to change again.
+      {:ok, _} = Posts.admin_remove_sensitive(ctx.post.id, ctx.admin.id)
+      own = %{"content" => "edited", "sensitive" => true}
+      assert {:ok, %{sensitive: true}} = Posts.edit_post(ctx.post.id, ctx.author.id, own)
+      assert {:ok, %{sensitive: false}} = Posts.edit_post(ctx.post.id, ctx.author.id, lift)
+    end
+
+    test "an expired notice never reminds about or purges the post", ctx do
+      {:ok, _} = Posts.admin_force_sensitive(ctx.post.id, ctx.admin.id, "nudity")
+      [td] = Moderation.list_takedowns_for_owner(ctx.author.id)
+      past = DateTime.add(DateTime.utc_now(), -1, :day)
+      td |> Ecto.Changeset.change(purge_after: past) |> Hybridsocial.Repo.update!()
+
+      assert Moderation.send_purge_reminders(7) == 0
+      assert Moderation.purge_expired_takedowns() == 0
+      assert Moderation.get_takedown(td.id).status == "active"
+      assert Hybridsocial.Repo.get(Hybridsocial.Social.Post, ctx.post.id)
     end
   end
 

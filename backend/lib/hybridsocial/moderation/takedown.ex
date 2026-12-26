@@ -1,7 +1,8 @@
 defmodule Hybridsocial.Moderation.Takedown do
   @moduledoc """
   A record that content (a group, page, post, media, or verified badge) was
-  removed by staff for a reason. It carries the reason shown to the owner, the
+  removed by staff for a reason, or that a post was marked sensitive
+  (`post_sensitive`, which never expires into a purge). It carries the reason shown to the owner, the
   appeal window, and the lifecycle status so the owner can be notified, appeal
   to restore, or — if they never appeal — be auto-purged after the window.
   """
@@ -11,7 +12,7 @@ defmodule Hybridsocial.Moderation.Takedown do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
-  @target_types ~w(group page post media account_badge)
+  @target_types ~w(group page post post_sensitive media account_badge)
   @statuses ~w(active appealed restored purged)
 
   schema "moderation_takedowns" do

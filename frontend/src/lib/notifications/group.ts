@@ -8,6 +8,7 @@ export const SEGMENTS = {
   activity: ['reaction', 'favourite', 'boost', 'follow', 'poll', 'poll_ended', 'update'],
   updates: [
     'moderation_takedown',
+    'moderation_sensitive',
     'verification_approved',
     'verification_rejected',
     'group_invite',

@@ -529,9 +529,9 @@ defmodule Hybridsocial.Notifications do
         actor_name: if(actor, do: name),
         target_type: target_type,
         target_id: target_id,
-        # A post that was taken down can't be opened.
+        # A post that was taken down can't be opened, and the appeal button is in the list.
         url:
-          if(type == "moderation_takedown",
+          if(type in ~w(moderation_takedown moderation_sensitive),
             do: "/notifications",
             else: push_url(target_type, target_id)
           )
@@ -576,6 +576,7 @@ defmodule Hybridsocial.Notifications do
       "report" -> "New report filed"
       "admin" -> "Admin notification"
       "moderation_takedown" -> "Your content was removed"
+      "moderation_sensitive" -> "Your post was marked as sensitive"
       "verification_approved" -> "Your account is verified"
       "verification_rejected" -> "Your verification request was declined"
       _ -> "New notification"
@@ -636,6 +637,9 @@ defmodule Hybridsocial.Notifications do
 
       "moderation_takedown" ->
         "A moderator removed your content, open to see why and how to appeal"
+
+      "moderation_sensitive" ->
+        "A moderator marked your post as sensitive, open to see why and how to appeal"
 
       "verification_approved" ->
         "Staff approved your verification request"

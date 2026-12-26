@@ -800,6 +800,8 @@ defmodule Hybridsocial.Social.Posts do
             Map.delete(attrs, "content_html")
         end
 
+      attrs = Hybridsocial.Moderation.keep_staff_sensitive(attrs, post_id)
+
       revision_number = get_next_revision_number(post_id)
 
       # A media-bearing post (captioned image is stored as post_type
@@ -2076,21 +2078,23 @@ defmodule Hybridsocial.Social.Posts do
   end
 
   @doc """
-  Soft-deletes any post (sets deleted_at) with an audit log entry.
+  Soft-deletes any post (sets deleted_at) with an audit log entry, so an
+  approved appeal can restore it. Needs a reason, which the author is shown.
   Also publishes a Delete ActivityPub activity for federated posts.
   """
-  def admin_delete_post(post_id, admin_id, reason \\ "") do
-    with {:ok, post} <- admin_get_post(post_id),
+  def admin_delete_post(post_id, admin_id, reason) do
+    with :ok <- validate_staff_reason(reason),
+         {:ok, post} <- admin_get_post(post_id),
          {:ok, post} <- do_admin_soft_delete(post) do
       Hybridsocial.Moderation.log(admin_id, "post.admin_deleted", "post", post_id, %{
         reason: reason,
         post_identity_id: post.identity_id
       })
 
-      # A staff removal with a reason is a takedown: notify the author with the
+      # A staff removal is a takedown: notify the author with the
       # reason and open the appeal window. (Owner-initiated delete_post/2 is a
       # separate path and never lands here.)
-      maybe_open_post_takedown(post, admin_id, reason)
+      open_post_takedown("post", post, admin_id, reason)
 
       # Publish Delete activity for federated posts
       if post.ap_id do
@@ -2106,10 +2110,19 @@ defmodule Hybridsocial.Social.Posts do
     end
   end
 
-  defp maybe_open_post_takedown(post, moderator_id, reason) do
-    if is_binary(reason) and reason != "" and post.identity_id do
+  # The same limits as the takedown that carries the reason to the author.
+  defp validate_staff_reason(reason) when is_binary(reason) do
+    if String.length(String.trim(reason)) >= 3 and String.length(reason) <= 5000,
+      do: :ok,
+      else: {:error, :reason_required}
+  end
+
+  defp validate_staff_reason(_), do: {:error, :reason_required}
+
+  defp open_post_takedown(target_type, post, moderator_id, reason) do
+    if post.identity_id do
       Hybridsocial.Moderation.create_takedown(%{
-        target_type: "post",
+        target_type: target_type,
         target_id: post.id,
         owner_id: post.identity_id,
         moderator_id: moderator_id,
@@ -2183,17 +2196,24 @@ defmodule Hybridsocial.Social.Posts do
   end
 
   @doc """
-  Force-marks a post as sensitive with an audit log entry.
+  Force-marks a post as sensitive with an audit log entry. The author is
+  shown the reason and can appeal, but can't lift the mark (see
+  `Moderation.keep_staff_sensitive/2`). A no-op on an already sensitive post.
   """
-  def admin_force_sensitive(post_id, admin_id) do
-    with {:ok, post} <- admin_get_post(post_id) do
+  def admin_force_sensitive(post_id, admin_id, reason) do
+    with :ok <- validate_staff_reason(reason),
+         {:ok, post} <- admin_get_post(post_id) do
       case post
            |> Ecto.Changeset.change(sensitive: true)
            |> Repo.update() do
         {:ok, updated} ->
           Hybridsocial.Moderation.log(admin_id, "post.force_sensitive", "post", post_id, %{
+            reason: reason,
             post_identity_id: post.identity_id
           })
+
+          if not post.sensitive,
+            do: open_post_takedown("post_sensitive", post, admin_id, reason)
 
           {:ok, updated}
 
@@ -2215,6 +2235,8 @@ defmodule Hybridsocial.Social.Posts do
           Hybridsocial.Moderation.log(admin_id, "post.remove_sensitive", "post", post_id, %{
             post_identity_id: post.identity_id
           })
+
+          Hybridsocial.Moderation.close_sensitive_takedowns(post_id)
 
           {:ok, updated}
 
@@ -2307,7 +2329,10 @@ defmodule Hybridsocial.Social.Posts do
          true <- is_binary(post.ap_id) || {:error, :not_remote},
          :ok <- ensure_remote(post),
          {:ok, object} <- Hybridsocial.Federation.ObjectResolver.resolve(post.ap_id) do
-      attrs = Hybridsocial.Federation.ActivityMapper.to_post(object)
+      attrs =
+        object
+        |> Hybridsocial.Federation.ActivityMapper.to_post()
+        |> Hybridsocial.Moderation.keep_staff_sensitive(post_id)
 
       changeset =
         post

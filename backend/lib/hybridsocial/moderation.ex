@@ -561,19 +561,24 @@ defmodule Hybridsocial.Moderation do
     Hybridsocial.Notifications.create_notification(%{
       recipient_id: takedown.owner_id,
       actor_id: takedown.moderator_id,
-      type: "moderation_takedown",
+      type: notification_type(takedown.target_type),
       target_type: notification_target_type(takedown.target_type),
       target_id: takedown.target_id
     })
 
     # Email is sent directly (the notification email channel is opt-out by
     # default) and fire-and-forget so it never blocks the takedown.
-    send_takedown_email(takedown, days)
+    # Its text says the content was removed, so a sensitive mark doesn't get one.
+    if takedown.target_type != "post_sensitive", do: send_takedown_email(takedown, days)
     :ok
   end
 
+  defp notification_type("post_sensitive"), do: "moderation_sensitive"
+  defp notification_type(_), do: "moderation_takedown"
+
   # media/account_badge aren't linkable notification targets; leave nil.
   defp notification_target_type(t) when t in ~w(group page post), do: t
+  defp notification_target_type("post_sensitive"), do: "post"
   defp notification_target_type(_), do: nil
 
   defp send_takedown_email(%Takedown{owner_id: owner_id} = takedown, days) do
@@ -603,6 +608,30 @@ defmodule Hybridsocial.Moderation do
 
   def get_takedown(id), do: Repo.get(Takedown, id)
 
+  @doc """
+  Drops `"sensitive"` from a post's edit while a staff sensitive mark stands, so
+  neither the author nor their server can lift it. An appeal can.
+  """
+  def keep_staff_sensitive(attrs, post_id) do
+    marked? =
+      Takedown
+      |> where([t], t.target_type == "post_sensitive" and t.target_id == ^post_id)
+      |> where([t], t.status in ["active", "appealed"])
+      |> Repo.exists?()
+
+    if marked?, do: Map.delete(attrs, "sensitive"), else: attrs
+  end
+
+  @doc "Closes the open sensitive-mark notices of a post once staff lift the mark."
+  def close_sensitive_takedowns(post_id) do
+    Takedown
+    |> where([t], t.target_type == "post_sensitive" and t.target_id == ^post_id)
+    |> where([t], t.status in ["active", "appealed"])
+    |> Repo.update_all(set: [status: "restored", updated_at: DateTime.utc_now()])
+
+    :ok
+  end
+
   @doc "Takedowns against content owned by `owner_id`, most recent first."
   def list_takedowns_for_owner(owner_id, opts \\ []) do
     limit = Keyword.get(opts, :limit, 20)
@@ -621,7 +650,7 @@ defmodule Hybridsocial.Moderation do
   # deadline nears; `purge_expired_takedowns/0` does the hard delete. The
   # TakedownPurgeWorker drives both hourly and — importantly — only calls the
   # purge when the `takedown_purge_enabled` setting is on, so the destructive
-  # half is opt-in.
+  # half is opt-in. A `post_sensitive` notice removed nothing, so both skip it.
 
   @doc """
   Sends a one-time reminder for each `active` takedown whose purge deadline is
@@ -633,7 +662,7 @@ defmodule Hybridsocial.Moderation do
 
     due =
       Takedown
-      |> where([t], t.status == "active")
+      |> where([t], t.status == "active" and t.target_type != "post_sensitive")
       |> where([t], is_nil(t.reminded_at))
       |> where([t], t.purge_after <= ^threshold)
       |> Repo.all()
@@ -690,7 +719,7 @@ defmodule Hybridsocial.Moderation do
 
     expired =
       Takedown
-      |> where([t], t.status == "active")
+      |> where([t], t.status == "active" and t.target_type != "post_sensitive")
       |> where([t], t.purge_after <= ^now)
       |> Repo.all()
 
@@ -825,11 +854,23 @@ defmodule Hybridsocial.Moderation do
   defp restore_takedown_target(%Takedown{} = takedown, admin_id) do
     result =
       case takedown.target_type do
-        "group" -> Hybridsocial.Groups.restore_group(takedown.target_id, admin_id)
-        "page" -> Hybridsocial.Pages.restore_page(takedown.target_id, admin_id)
-        "post" -> Hybridsocial.Social.Posts.admin_restore_post(takedown.target_id, admin_id)
-        "account_badge" -> restore_badge(takedown)
-        _ -> {:ok, :no_op}
+        "group" ->
+          Hybridsocial.Groups.restore_group(takedown.target_id, admin_id)
+
+        "page" ->
+          Hybridsocial.Pages.restore_page(takedown.target_id, admin_id)
+
+        "post" ->
+          Hybridsocial.Social.Posts.admin_restore_post(takedown.target_id, admin_id)
+
+        "post_sensitive" ->
+          Hybridsocial.Social.Posts.admin_remove_sensitive(takedown.target_id, admin_id)
+
+        "account_badge" ->
+          restore_badge(takedown)
+
+        _ ->
+          {:ok, :no_op}
       end
 
     case result do
@@ -1288,7 +1329,7 @@ defmodule Hybridsocial.Moderation do
   def get_appeal(id) do
     case Repo.get(Appeal, id) do
       nil -> nil
-      appeal -> Repo.preload(appeal, [:identity, :reviewer])
+      appeal -> Repo.preload(appeal, [:identity, :reviewer, :takedown])
     end
   end
 
@@ -1299,7 +1340,7 @@ defmodule Hybridsocial.Moderation do
     |> order_by([a], desc: a.inserted_at)
     |> paginate(opts)
     |> Repo.all()
-    |> Repo.preload([:identity, :reviewer])
+    |> Repo.preload([:identity, :reviewer, :takedown])
   end
 
   defp filter_appeals_by_status(query, nil), do: query
