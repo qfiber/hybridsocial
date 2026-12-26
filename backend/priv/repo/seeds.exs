@@ -48,7 +48,7 @@ settings = [
     value: %{"value" => ["There should be neither harming nor reciprocating harm."]},
     type: "json",
     category: "general",
-    description: "List of instance rules (JSON array of strings)"
+    description: "List of instance rules (text, hint and translations; a plain string also works)"
   },
   %{
     key: "instance_languages",

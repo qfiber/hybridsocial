@@ -3,7 +3,7 @@ import { t as translate, setLocale as setI18nLocale, getLocale, initI18n, isLoca
 
 export const locale = writable<string>(getLocale());
 export const isRtl = derived(locale, ($locale) => isLocaleRtl($locale));
-export const availableLocales = writable<{ code: string; name: string; nativeName: string; rtl?: boolean }[]>([]);
+export const availableLocales = writable(getAvailableLocales());
 
 /**
  * Reactive translation function.

@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api } from '$lib/api/client.js';
+  import type { RuleText } from '$lib/api/types.js';
+  import { availableLocales } from '$lib/stores/i18n.js';
   import { addToast } from '$lib/stores/toast.js';
   import Spinner from '$lib/components/ui/Spinner.svelte';
 
-  interface Rule {
+  interface Rule extends RuleText {
     id: number;
-    text: string;
-    hint: string;
+    translations: Record<string, RuleText>;
   }
 
   let rules = $state<Rule[]>([]);
@@ -18,6 +19,23 @@
   let editingId = $state<number | null>(null);
   let editText = $state('');
   let editHint = $state('');
+  let editTranslations = $state<Record<string, RuleText>>({});
+
+  // A rule is written in English and translated to the other languages.
+  let languages = $derived($availableLocales.filter((l) => l.code !== 'en'));
+  let untranslated = $derived(languages.filter((l) => !editTranslations[l.code]));
+  let canSave = $derived(
+    !!editText.trim() && Object.values(editTranslations).every((tr) => tr.text.trim())
+  );
+
+  function languageName(code: string): string {
+    return languages.find((l) => l.code === code)?.name ?? code;
+  }
+
+  function addTranslation(e: Event & { currentTarget: HTMLSelectElement }) {
+    editTranslations[e.currentTarget.value] = { text: '', hint: '' };
+    e.currentTarget.value = '';
+  }
 
   onMount(async () => {
     try {
@@ -47,12 +65,13 @@
     editingId = rule.id;
     editText = rule.text;
     editHint = rule.hint;
+    editTranslations = $state.snapshot(rule.translations);
   }
 
   async function saveEdit() {
-    if (editingId === null || !editText.trim()) return;
+    if (editingId === null || !canSave) return;
     try {
-      const updated = await api.put<Rule>(`/api/v1/admin/rules/${editingId}`, { text: editText, hint: editHint });
+      const updated = await api.put<Rule>(`/api/v1/admin/rules/${editingId}`, { text: editText, hint: editHint, translations: editTranslations });
       rules = rules.map(r => r.id === editingId ? updated : r);
       editingId = null;
       addToast('Rule updated', 'success');
@@ -80,7 +99,7 @@
 <div class="rules-page">
   <div class="page-header">
     <h1 class="page-title">Instance Rules</h1>
-    <p class="page-desc">Define the rules for your instance. These are shown to new users during registration and on the about page.</p>
+    <p class="page-desc">Define the rules for your instance. They are shown on the registration, rules and about pages. Write each rule in English, then edit it to add translations. Visitors see their own language, or English if there is no translation.</p>
   </div>
 
   <!-- Add rule -->
@@ -114,10 +133,27 @@
           <div class="rule-item">
             {#if editingId === rule.id}
               <div class="rule-edit">
-                <input type="text" class="input" bind:value={editText} placeholder="Rule text" />
-                <input type="text" class="input input-sm" bind:value={editHint} placeholder="Hint (optional)" />
+                <div class="label">English</div>
+                <input type="text" class="input" bind:value={editText} placeholder="Rule text" aria-label="Rule text, English" />
+                <input type="text" class="input input-sm" bind:value={editHint} placeholder="Hint (optional)" aria-label="Hint, English" />
+                {#each Object.keys(editTranslations) as code (code)}
+                  <div class="translation-head">
+                    <span class="label">{languageName(code)}</span>
+                    <button class="btn btn-sm btn-ghost" type="button" aria-label="Remove {languageName(code)}" onclick={() => delete editTranslations[code]}>Remove</button>
+                  </div>
+                  <input type="text" class="input" dir="auto" lang={code} bind:value={editTranslations[code].text} placeholder="Rule text" aria-label="Rule text, {languageName(code)}" />
+                  <input type="text" class="input input-sm" dir="auto" lang={code} bind:value={editTranslations[code].hint} placeholder="Hint (optional)" aria-label="Hint, {languageName(code)}" />
+                {/each}
+                {#if untranslated.length > 0}
+                  <select class="input input-sm" aria-label="Add a translation" onchange={addTranslation}>
+                    <option value="">Add a translation…</option>
+                    {#each untranslated as lang (lang.code)}
+                      <option value={lang.code}>{lang.name} ({lang.code})</option>
+                    {/each}
+                  </select>
+                {/if}
                 <div class="rule-edit-actions">
-                  <button class="btn btn-sm btn-primary" type="button" onclick={saveEdit}>Save</button>
+                  <button class="btn btn-sm btn-primary" type="button" onclick={saveEdit} disabled={!canSave}>Save</button>
                   <button class="btn btn-sm btn-ghost" type="button" onclick={() => editingId = null}>Cancel</button>
                 </div>
               </div>
@@ -128,6 +164,7 @@
                 {#if rule.hint}
                   <div class="rule-hint">{rule.hint}</div>
                 {/if}
+                <div class="rule-hint">Languages: {['en', ...Object.keys(rule.translations)].join(', ')}</div>
               </div>
               <div class="rule-actions">
                 <button class="action-btn" type="button" title="Edit" onclick={() => startEdit(rule)}>
@@ -223,6 +260,7 @@
   .action-danger:hover { color: var(--color-danger); background: var(--color-danger-soft); }
 
   .rule-edit { flex: 1; display: flex; flex-direction: column; gap: var(--space-2); }
+  .translation-head { display: flex; align-items: center; justify-content: space-between; margin-block-start: var(--space-2); }
   .rule-edit-actions { display: flex; gap: var(--space-2); }
 
   .btn-sm { padding: 4px 12px; font-size: 0.75rem; }

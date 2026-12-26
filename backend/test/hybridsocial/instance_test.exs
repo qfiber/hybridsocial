@@ -19,6 +19,16 @@ defmodule Hybridsocial.InstanceTest do
     assert is_integer(info.stats.user_count)
   end
 
+  test "info can be sent as JSON when a contact account is set" do
+    contact = create_user("contact", "contact@example.com")
+    Hybridsocial.Config.set("contact_account_handle", "contact")
+
+    assert %{"id" => id, "acct" => "contact"} =
+             Instance.info() |> Jason.encode!() |> Jason.decode!() |> Map.get("contact_account")
+
+    assert id == contact.id
+  end
+
   test "nodeinfo returns 2.0 format" do
     ni = Instance.nodeinfo()
     assert ni.version == "2.0"

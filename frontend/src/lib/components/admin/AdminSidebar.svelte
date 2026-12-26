@@ -19,7 +19,7 @@
   // off-canvas drawer the top bar's menu button opens.
   // Same rule as the app header: an uploaded logo is usually a wordmark that
   // already carries the name, so it stands alone at full width. Without one,
-  // show the initial mark next to the instance name.
+  // show the default mark next to the instance name.
   let logo = $derived(
     $resolvedMode === 'dark'
       ? $themeStore?.dark_logo_url || $themeStore?.logo_url

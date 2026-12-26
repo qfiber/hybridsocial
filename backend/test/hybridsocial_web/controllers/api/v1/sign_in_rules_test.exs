@@ -126,6 +126,19 @@ defmodule HybridsocialWeb.Api.V1.SignInRulesTest do
     assert conn.status == if(allowed?, do: 422, else: 403)
   end
 
+  test "an account keeps the language it signed up in", %{conn: conn} do
+    post(conn, "/api/v1/auth/register", %{
+      "handle" => "arabic",
+      "email" => "arabic@test.com",
+      "password" => valid_password(),
+      "password_confirmation" => valid_password(),
+      "locale" => "ar"
+    })
+    |> json_response(201)
+
+    assert Accounts.get_user_by_email("arabic@test.com").locale == "ar"
+  end
+
   describe "who has an account stays private" do
     test "signing up with a taken address looks like a new account", %{conn: conn} do
       sign_up = fn handle, email ->

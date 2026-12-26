@@ -190,7 +190,7 @@
         resendMsg = '';
         emailUnconfirmed = true;
       } else if (err instanceof ApiError) {
-        error = err.body.error_description || tError(err.body.error);
+        error = tError(err.body.error);
       } else {
         error = tError('unknown');
       }

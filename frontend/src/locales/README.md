@@ -7,8 +7,9 @@ runtime for any missing key, so an empty `{}` is a perfectly valid locale file.
 ## Layout
 
 - `en.json` — source of truth, flat-key JSON (`"nav.home": "Home"`)
-- `meta.json` — array of `{code, name, nativeName, rtl?}` entries shown in the
-  language picker. A locale must appear in both `meta.json` and have a
+- `meta.json` — array of `{code, name, nativeName, rtl?, translated?}` entries
+  shown in the language picker. Only `translated` ones are offered on the login
+  and register pages. A locale must appear in both `meta.json` and have a
   `{code}.json` file — `npm run check:i18n` verifies this.
 - `{code}.json` — translated strings. Missing keys fall back to English.
 
