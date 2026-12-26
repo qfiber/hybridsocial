@@ -507,6 +507,16 @@ ol {
   list-style: none;
 }
 
+/* Rendered markdown keeps its list markers. */
+:is(.site-page-body, .post-content, .quote-content, .message-body, .history-content) :is(ul, ol) {
+  list-style: disc;
+  padding-inline-start: 1.5em;
+}
+
+:is(.site-page-body, .post-content, .quote-content, .message-body, .history-content) ol {
+  list-style: decimal;
+}
+
 /* RTL: all layout uses logical properties */
 
 

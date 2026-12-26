@@ -208,7 +208,7 @@
                 {/if}
                 {#if post.content_html}
                   <!-- content_html is rendered and sanitized server-side. -->
-                  <div class="post-body">{@html post.content_html}</div>
+                  <div class="post-body post-content">{@html post.content_html}</div>
                 {:else if post.content}
                   <div class="post-body post-body-plain">{post.content}</div>
                 {:else}
