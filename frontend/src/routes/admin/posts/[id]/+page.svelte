@@ -7,6 +7,7 @@
     getAdminPost, adminDeletePost, adminForceSensitive, adminRemoveSensitive,
     type AdminPostDetail
   } from '$lib/api/admin.js';
+  import { t as ti } from '$lib/utils/i18n.js';
 
   // SvelteKit types `params.id` as possibly-undefined because in
   // principle the segment can be missing. The route file name
@@ -50,13 +51,22 @@
     }
   }
 
+  // The author sees this reason and can appeal. 3 characters is the backend minimum.
+  function askReason(): string | null {
+    const reason = prompt(ti('takedown_dialog.reason_label'))?.trim();
+    if (reason === undefined) return null;
+    if (reason.length >= 3) return reason;
+    addToast(ti('takedown_dialog.reason_short'), 'error');
+    return null;
+  }
+
   async function handleDelete() {
     if (!post) return;
-    const reason = prompt('Reason for deletion (optional, logged for audit):');
-    if (reason === null) return;
+    const reason = askReason();
+    if (!reason) return;
     acting = true;
     try {
-      await adminDeletePost(post.id, reason || undefined);
+      await adminDeletePost(post.id, reason);
       addToast('Post deleted', 'success');
       await load();
     } catch {
@@ -68,13 +78,15 @@
 
   async function handleToggleSensitive() {
     if (!post) return;
+    const reason = post.sensitive ? '' : askReason();
+    if (reason === null) return;
     acting = true;
     try {
       if (post.sensitive) {
         await adminRemoveSensitive(post.id);
         addToast('Sensitive flag removed', 'success');
       } else {
-        await adminForceSensitive(post.id);
+        await adminForceSensitive(post.id, reason);
         addToast('Marked as sensitive', 'success');
       }
       await load();

@@ -15,6 +15,7 @@
     warnUser,
     createModerationNote,
   } from '$lib/api/admin.js';
+  import { t } from '$lib/stores/i18n.js';
 
   let {
     post,
@@ -24,8 +25,10 @@
 
   let showDropdown = $state(false);
   let dropdownUpward = $state(false);
-  let showDeleteConfirm = $state(false);
-  let deleteReason = $state('');
+  // Deleting and marking sensitive both send the author a reason they can appeal.
+  let noticeAction = $state<null | 'delete' | 'sensitive'>(null);
+  let noticeReason = $state('');
+  const MIN_REASON = 3; // matches the backend Takedown reason length
   let actionLoading = $state(false);
   let actionError = $state('');
   let isSensitive = $state(post.sensitive);
@@ -67,46 +70,51 @@
     showDropdown = false;
   }
 
-  function openDeleteConfirm(e: MouseEvent) {
+  function openNotice(e: MouseEvent, action: 'delete' | 'sensitive') {
     e.stopPropagation();
     showDropdown = false;
-    deleteReason = '';
+    noticeReason = '';
     actionError = '';
-    showDeleteConfirm = true;
+    noticeAction = action;
   }
 
-  async function confirmDelete() {
+  async function confirmNotice() {
+    const action = noticeAction;
+    const reason = noticeReason.trim();
+    if (!action || reason.length < MIN_REASON) return;
     actionLoading = true;
     actionError = '';
     try {
-      await adminDeletePost(post.id, deleteReason || undefined);
-      showDeleteConfirm = false;
-      window.dispatchEvent(new CustomEvent('post-deleted', { detail: { id: post.id } }));
+      if (action === 'delete') {
+        await adminDeletePost(post.id, reason);
+        window.dispatchEvent(new CustomEvent('post-deleted', { detail: { id: post.id } }));
+      } else {
+        await adminForceSensitive(post.id, reason);
+        isSensitive = true;
+        window.dispatchEvent(new CustomEvent('post-updated', { detail: { id: post.id, sensitive: true } }));
+      }
+      noticeAction = null;
     } catch {
-      actionError = 'Failed to delete post.';
+      actionError = action === 'delete' ? 'Failed to delete post.' : 'Failed to update sensitive flag.';
     } finally {
       actionLoading = false;
     }
   }
 
-  function cancelDelete() {
-    showDeleteConfirm = false;
+  function cancelNotice() {
+    noticeAction = null;
     actionError = '';
   }
 
   async function handleToggleSensitive(e: MouseEvent) {
+    if (!isSensitive) return openNotice(e, 'sensitive');
     e.stopPropagation();
     showDropdown = false;
     actionLoading = true;
     try {
-      if (isSensitive) {
-        await adminRemoveSensitive(post.id);
-        isSensitive = false;
-      } else {
-        await adminForceSensitive(post.id);
-        isSensitive = true;
-      }
-      window.dispatchEvent(new CustomEvent('post-updated', { detail: { id: post.id, sensitive: isSensitive } }));
+      await adminRemoveSensitive(post.id);
+      isSensitive = false;
+      window.dispatchEvent(new CustomEvent('post-updated', { detail: { id: post.id, sensitive: false } }));
     } catch {
       actionError = 'Failed to update sensitive flag.';
     } finally {
@@ -360,7 +368,7 @@
 
   {#if showDropdown}
     <div class="admin-dropdown" class:admin-dropdown-upward={dropdownUpward} role="menu" onclick={(e) => e.stopPropagation()}>
-      <button type="button" class="admin-dropdown-item admin-dropdown-danger" role="menuitem" onclick={openDeleteConfirm}>
+      <button type="button" class="admin-dropdown-item admin-dropdown-danger" role="menuitem" onclick={(e) => openNotice(e, 'delete')}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
         </svg>
@@ -479,20 +487,21 @@
   {/if}
 </div>
 
-{#if showDeleteConfirm}
-  <div class="admin-overlay" onclick={cancelDelete} role="dialog" aria-modal="true" aria-label="Delete post as admin">
+{#if noticeAction}
+  {@const deleting = noticeAction === 'delete'}
+  <div class="admin-overlay" onclick={cancelNotice} role="dialog" aria-modal="true" aria-label={deleting ? 'Delete post as admin' : $t('sensitive_dialog.title')}>
     <div class="admin-dialog" onclick={(e) => e.stopPropagation()}>
-      <h3 class="admin-dialog-title">Delete post (Admin)</h3>
-      <p class="admin-dialog-message">This will permanently remove the post. This action is logged.</p>
+      <h3 class="admin-dialog-title">{deleting ? 'Delete post (Admin)' : $t('sensitive_dialog.title')}</h3>
+      <p class="admin-dialog-message">{$t(deleting ? 'takedown_dialog.message_post' : 'sensitive_dialog.message')}</p>
 
       <div class="admin-dialog-form">
-        <label class="admin-dialog-label" for="admin-delete-reason">Reason (optional)</label>
+        <label class="admin-dialog-label" for="admin-notice-reason">{$t('takedown_dialog.reason_label')}</label>
         <textarea
-          id="admin-delete-reason"
+          id="admin-notice-reason"
           class="admin-dialog-textarea"
-          bind:value={deleteReason}
-          placeholder="Reason for deletion..."
-          rows="2"
+          bind:value={noticeReason}
+          maxlength="5000"
+          rows="3"
         ></textarea>
 
         {#if actionError}
@@ -501,9 +510,9 @@
       </div>
 
       <div class="admin-dialog-actions">
-        <button type="button" class="admin-dialog-cancel" onclick={cancelDelete}>Cancel</button>
-        <button type="button" class="admin-dialog-confirm" onclick={confirmDelete} disabled={actionLoading}>
-          {actionLoading ? 'Deleting...' : 'Delete Post'}
+        <button type="button" class="admin-dialog-cancel" onclick={cancelNotice}>{$t('common.cancel')}</button>
+        <button type="button" class="admin-dialog-confirm" onclick={confirmNotice} disabled={actionLoading || noticeReason.trim().length < MIN_REASON}>
+          {actionLoading ? $t('takedown_dialog.processing') : deleting ? 'Delete Post' : $t('sensitive_dialog.title')}
         </button>
       </div>
     </div>

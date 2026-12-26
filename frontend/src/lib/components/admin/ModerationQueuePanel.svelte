@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { addToast } from '$lib/stores/toast.js';
   import Modal from '$lib/components/ui/Modal.svelte';
+  import { t } from '$lib/stores/i18n.js';
   import {
     getModerationQueue, getModerationQueueStats,
     approveQueueItem, rejectQueueItem, escalateQueueItem
@@ -72,7 +73,7 @@
   async function handleReject() {
     if (!rejectTarget) return;
     try {
-      const updated = await rejectQueueItem(rejectTarget.id, rejectReason || undefined);
+      const updated = await rejectQueueItem(rejectTarget.id, rejectReason.trim());
       items = items.map((i) => (i.id === updated.id ? updated : i));
       rejectModalOpen = false;
       loadStats();
@@ -212,18 +213,19 @@
   {#if rejectTarget}
     <p class="confirm-text">Reject this {rejectTarget.type} item?</p>
     <div class="form-group">
-      <label class="form-label" for="reject-reason">Reason (optional)</label>
+      <label class="form-label" for="reject-reason">{$t('takedown_dialog.reason_label')}</label>
       <textarea
         id="reject-reason"
         class="textarea"
         bind:value={rejectReason}
+        maxlength="5000"
         placeholder="Reason for rejection..."
         rows="3"
       ></textarea>
     </div>
     <div class="modal-actions">
       <button class="btn btn-ghost" type="button" onclick={() => (rejectModalOpen = false)}>Cancel</button>
-      <button class="btn btn-danger" type="button" onclick={handleReject}>Reject</button>
+      <button class="btn btn-danger" type="button" onclick={handleReject} disabled={rejectReason.trim().length < 3}>Reject</button>
     </div>
   {/if}
 </Modal>

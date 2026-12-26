@@ -2738,7 +2738,7 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
   def delete_post(conn, %{"id" => id} = params) do
     with :ok <- require_permission(conn, "content.manage") do
       admin_id = conn.assigns.current_identity.id
-      reason = params["reason"] || ""
+      reason = params["reason"]
 
       case Posts.admin_delete_post(id, admin_id, reason) do
         {:ok, post} ->
@@ -2746,6 +2746,11 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
 
         {:error, :not_found} ->
           conn |> put_status(:not_found) |> json(%{error: "post.not_found"})
+
+        {:error, :reason_required} ->
+          conn
+          |> put_status(:unprocessable_entity)
+          |> json(%{error: "moderation.reason_required"})
 
         {:error, _} ->
           conn |> put_status(:unprocessable_entity) |> json(%{error: "post.delete_failed"})
@@ -2755,16 +2760,21 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
     end
   end
 
-  def force_sensitive(conn, %{"id" => id}) do
+  def force_sensitive(conn, %{"id" => id} = params) do
     with :ok <- require_permission(conn, "content.manage") do
       admin_id = conn.assigns.current_identity.id
 
-      case Posts.admin_force_sensitive(id, admin_id) do
+      case Posts.admin_force_sensitive(id, admin_id, params["reason"]) do
         {:ok, post} ->
           conn |> put_status(:ok) |> json(%{data: serialize_post(post)})
 
         {:error, :not_found} ->
           conn |> put_status(:not_found) |> json(%{error: "post.not_found"})
+
+        {:error, :reason_required} ->
+          conn
+          |> put_status(:unprocessable_entity)
+          |> json(%{error: "moderation.reason_required"})
 
         {:error, _} ->
           conn |> put_status(:unprocessable_entity) |> json(%{error: "post.update_failed"})
@@ -2982,6 +2992,11 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
 
         {:error, :already_reviewed} ->
           conn |> put_status(:conflict) |> json(%{error: "queued_item.already_reviewed"})
+
+        {:error, :reason_required} ->
+          conn
+          |> put_status(:unprocessable_entity)
+          |> json(%{error: "moderation.reason_required"})
 
         {:error, _} ->
           conn
@@ -3359,6 +3374,8 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
       reviewed_at: appeal.reviewed_at,
       response: appeal.response,
       created_at: appeal.inserted_at,
+      takedown:
+        if(appeal.takedown, do: Map.take(appeal.takedown, [:target_type, :target_id, :reason])),
       account:
         if(appeal.identity,
           do: %{

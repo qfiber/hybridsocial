@@ -5,7 +5,7 @@ defmodule Hybridsocial.Notifications.Notification do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
-  @valid_types ~w(follow follow_request reaction boost quote reply mention mention_everyone poll_ended group_invite group_application page_invite report admin moderation_takedown verification_approved verification_rejected)
+  @valid_types ~w(follow follow_request reaction boost quote reply mention mention_everyone poll_ended group_invite group_application page_invite report admin moderation_takedown moderation_sensitive verification_approved verification_rejected)
   @valid_target_types ~w(post group conversation page)
 
   schema "notifications" do

@@ -73,6 +73,9 @@
           return `/pages/${notification.target_id}`;
         }
         return null;
+      case 'moderation_takedown':
+      case 'moderation_sensitive':
+        return '/settings/moderation';
       case 'verification_approved':
       case 'verification_rejected':
         return '/settings/account';
@@ -86,8 +89,9 @@
   let others = $derived(actors.length - 1);
 
   // Types that read as a sentence without an actor in front.
-  const ACTORLESS = new Set(['poll', 'poll_ended', 'moderation_takedown', 'verification_approved', 'verification_rejected']);
+  const ACTORLESS = new Set(['poll', 'poll_ended', 'moderation_takedown', 'moderation_sensitive', 'verification_approved', 'verification_rejected']);
   let showActor = $derived(!ACTORLESS.has(notification.type));
+  let appealable = $derived(targetHref === '/settings/moderation');
 
   type ReactionGlyph =
     | { kind: 'emoji'; emoji: string }
@@ -129,6 +133,7 @@
     report: 'notifications.desc_report',
     admin: 'notifications.desc_admin',
     moderation_takedown: 'notifications.desc_moderation_takedown',
+    moderation_sensitive: 'notifications.desc_moderation_sensitive',
     verification_approved: 'notifications.desc_verification_approved',
     verification_rejected: 'notifications.desc_verification_rejected',
   };
@@ -166,6 +171,7 @@
     report: 'report',
     admin: 'shield_person',
     moderation_takedown: 'gavel',
+    moderation_sensitive: 'gavel',
     verification_approved: 'verified',
     verification_rejected: 'cancel',
   };
@@ -185,6 +191,7 @@
         return 'danger';
       case 'reaction':
       case 'report':
+      case 'moderation_sensitive':
         return 'warning';
       case 'boost':
       case 'verification_approved':
@@ -200,7 +207,7 @@
   });
 
   let label = $derived(
-    [showActor ? actorName : '', othersText, description, timeAgo].filter(Boolean).join(' ')
+    [showActor ? actorName : '', othersText, description, appealable ? $t('notifications.appeal_action') : '', timeAgo].filter(Boolean).join(' ')
   );
 
   // Mark-read fires on every click; modifier-clicks open elsewhere but the
@@ -269,6 +276,11 @@
           </span>
         </span>
       {/if}
+    {/if}
+
+    {#if appealable}
+      <!-- The whole row is the link, so this is a button in looks only. -->
+      <span class="btn btn-primary btn-sm notification-action">{$t('notifications.appeal_action')}</span>
     {/if}
   </div>
 
@@ -482,6 +494,10 @@
     position: static;
     color: var(--color-text-secondary);
     text-shadow: none;
+  }
+
+  .notification-action {
+    align-self: flex-start;
   }
 
   .notification-meta {

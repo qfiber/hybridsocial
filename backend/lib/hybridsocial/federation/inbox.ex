@@ -1799,6 +1799,8 @@ defmodule Hybridsocial.Federation.Inbox do
           "spoiler_text" => object["summary"]
         }
 
+        attrs = Hybridsocial.Moderation.keep_staff_sensitive(attrs, post.id)
+
         case post
              |> Post.edit_changeset(attrs, has_media: remote_media?(object), remote: true)
              |> Repo.update() do
