@@ -1,11 +1,10 @@
 <script lang="ts">
   import AppLayout from '$lib/components/layout/AppLayout.svelte';
-  import BrandMark from '$lib/components/ui/BrandMark.svelte';
+  import HeaderLogo from '$lib/components/ui/HeaderLogo.svelte';
   import LanguageMenu from '$lib/components/ui/LanguageMenu.svelte';
   import HostingPromo from '$lib/components/marketing/HostingPromo.svelte';
   import { isLoggedIn } from '$lib/stores/auth.js';
   import { t } from '$lib/stores/i18n.js';
-  import { themeStore } from '$lib/stores/theme.js';
   import { instanceName } from '$lib/stores/instance.js';
 
   let { children } = $props();
@@ -26,14 +25,7 @@
 <div class="public-layout">
   <header class="public-header">
     <div class="public-header-inner">
-      <a href="/" class="public-logo" aria-label={$instanceName}>
-        {#if $themeStore?.logo_url || $themeStore?.dark_logo_url}
-          <BrandMark size={34} />
-        {:else}
-          <BrandMark size={28} />
-          <span>{$instanceName}</span>
-        {/if}
-      </a>
+      <HeaderLogo href="/" />
       <nav class="public-header-nav">
         <LanguageMenu />
         <a href="/login" class="header-login-btn">{$t('login.submit')}</a>
@@ -117,39 +109,11 @@
     justify-content: space-between;
   }
 
-  .public-logo {
-    min-width: 0;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-size: var(--text-lg);
-    font-weight: 700;
-    color: var(--color-primary);
-    text-decoration: none;
-  }
-
   .public-header-nav {
     flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: var(--space-3);
-  }
-
-  .public-logo > :global(svg) {
-    flex-shrink: 0;
-  }
-
-  .public-logo span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* The logo alone fits beside the language menu and the sign-in button. */
-  @media (max-width: 480px) {
-    .public-logo span {
-      display: none;
-    }
   }
 
   .header-login-btn {
