@@ -5,6 +5,7 @@
   import HostingPromo from '$lib/components/marketing/HostingPromo.svelte';
   import { isLoggedIn } from '$lib/stores/auth.js';
   import { t } from '$lib/stores/i18n.js';
+  import { themeStore } from '$lib/stores/theme.js';
   import { instanceName } from '$lib/stores/instance.js';
 
   let { children } = $props();
@@ -26,8 +27,12 @@
   <header class="public-header">
     <div class="public-header-inner">
       <a href="/" class="public-logo" aria-label={$instanceName}>
-        <BrandMark size={28} />
-        <span>{$instanceName}</span>
+        {#if $themeStore?.logo_url || $themeStore?.dark_logo_url}
+          <BrandMark size={34} />
+        {:else}
+          <BrandMark size={28} />
+          <span>{$instanceName}</span>
+        {/if}
       </a>
       <nav class="public-header-nav">
         <LanguageMenu />
@@ -119,7 +124,7 @@
     gap: var(--space-2);
     font-size: var(--text-lg);
     font-weight: 700;
-    color: var(--color-text);
+    color: var(--color-primary);
     text-decoration: none;
   }
 
@@ -130,7 +135,7 @@
     gap: var(--space-3);
   }
 
-  .public-logo > :global(:first-child) {
+  .public-logo > :global(svg) {
     flex-shrink: 0;
   }
 
