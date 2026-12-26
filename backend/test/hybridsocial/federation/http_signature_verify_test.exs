@@ -160,4 +160,30 @@ defmodule Hybridsocial.Federation.HTTPSignatureVerifyTest do
 
     assert {:error, :invalid_signature} = HTTPSignature.verify(conn)
   end
+
+  describe "when the sender's server doesn't answer" do
+    setup ctx do
+      serve_actor(ctx.actor, ctx.key_id, ctx.public_pem)
+      assert {:ok, _} = HTTPSignature.verify(signed_post(ctx.private_pem, ctx.key_id))
+      Hybridsocial.Cache.delete("httpsig:key:" <> ctx.key_id)
+      :ok
+    end
+
+    test "the last key it gave us still verifies, and no other", ctx do
+      Req.Test.stub(__MODULE__, &Req.Test.transport_error(&1, :econnrefused))
+      assert {:ok, _} = HTTPSignature.verify(signed_post(ctx.private_pem, ctx.key_id))
+
+      {forger_priv, _} = keypair()
+
+      assert {:error, :invalid_signature} =
+               HTTPSignature.verify(signed_post(forger_priv, ctx.key_id))
+    end
+
+    test "but not once it answers that the account is gone", ctx do
+      Req.Test.stub(__MODULE__, &Plug.Conn.send_resp(&1, 410, ""))
+
+      assert {:error, :fetch_failed} =
+               HTTPSignature.verify(signed_post(ctx.private_pem, ctx.key_id))
+    end
+  end
 end

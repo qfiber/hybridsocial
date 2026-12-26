@@ -251,6 +251,10 @@ defmodule Hybridsocial.Federation.ActivityMapper do
 
   defp http_url?(_), do: false
 
+  @doc "Another server's display name, cut to what the column holds; our own limit is for our members."
+  def display_name(name) when is_binary(name), do: String.slice(name, 0, 255)
+  def display_name(_), do: nil
+
   @doc """
   Converts an AP Actor to remote_actor attributes.
   """
@@ -261,7 +265,7 @@ defmodule Hybridsocial.Federation.ActivityMapper do
       ap_id: ap_actor["id"],
       handle: ap_actor["preferredUsername"],
       domain: domain,
-      display_name: ap_actor["name"],
+      display_name: display_name(ap_actor["name"]),
       avatar_url: extract_icon_url(ap_actor["icon"]),
       public_key: extract_public_key(ap_actor),
       inbox_url: ap_actor["inbox"],

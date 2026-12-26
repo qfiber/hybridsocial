@@ -190,6 +190,14 @@ defmodule Hybridsocial.Accounts.Identity do
     |> unique_constraint(:ap_actor_url)
   end
 
+  @doc "What another server says about its own account: our members' limits don't apply."
+  def remote_profile_changeset(identity, attrs) do
+    identity
+    |> cast(attrs, [:display_name, :avatar_url])
+    |> validate_length(:display_name, max: 255)
+    |> validate_length(:avatar_url, max: 2048)
+  end
+
   @update_fields [
     :display_name,
     :bio,

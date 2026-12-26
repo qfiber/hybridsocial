@@ -4,6 +4,16 @@ HybridSocial uses calendar versioning: `YYYY.MM.N`, where `N` counts releases
 within the month from 0. The running build's commit is shown alongside the
 version (site footer, admin service panel, `/api/v1/instance/info`).
 
+## Unreleased
+
+### Federation
+- Posts no longer go to accounts that their server switched off, and other
+  followers on that server no longer miss them because of it.
+- Boosts from bird.makeup, which sends the whole post in the boost, are shown.
+- A profile update from another server is accepted with a name over 50 characters.
+- Deliveries from a server that doesn't answer us for a while are accepted with
+  the key we last had from it, for up to a week.
+
 ## 2026.12.2
 
 ### Before you upgrade

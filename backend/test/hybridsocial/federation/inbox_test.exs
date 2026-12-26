@@ -748,6 +748,11 @@ defmodule Hybridsocial.Federation.InboxTest do
 
       assert {:ok, updated} = Inbox.process(activity)
       assert updated.display_name == "Mike Updated"
+
+      # Our members' limit of 50 isn't theirs; the column holds 255.
+      long = put_in(activity, ["object", "name"], String.duplicate("م", 300))
+      assert {:ok, updated} = Inbox.process(long)
+      assert String.length(updated.display_name) == 255
     end
 
     test "an edited remote post moves to its new hashtag timeline" do

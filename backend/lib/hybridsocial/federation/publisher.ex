@@ -99,7 +99,27 @@ defmodule Hybridsocial.Federation.Publisher do
     with_relays
     |> Enum.uniq()
     |> Enum.reject(&local_url?/1)
+    |> reject_deactivated()
     |> batch_by_shared_inbox()
+  end
+
+  # Pleroma's answer for a switched-off account, whose profile still loads, so
+  # `DeadActors` takes it for alive. The follow stays: the account may come back,
+  # and is tried again once the failed row is pruned.
+  @deactivated ~s(HTTP 404: "User deactivated")
+
+  defp reject_deactivated([]), do: []
+
+  defp reject_deactivated(inbox_urls) do
+    gone =
+      Delivery
+      |> where([d], d.status == "failed" and d.target_inbox in ^inbox_urls)
+      |> where([d], like(d.error, ^"#{@deactivated}%"))
+      |> select([d], d.target_inbox)
+      |> distinct(true)
+      |> Repo.all()
+
+    inbox_urls -- gone
   end
 
   defp accepted_relay_inboxes do
@@ -160,10 +180,12 @@ defmodule Hybridsocial.Federation.Publisher do
         started_at_ns = System.monotonic_time(:nanosecond)
 
         {result, category} =
-          case Hybridsocial.HTTP.post(inbox_url, body, headers,
-                 recv_timeout: 15_000,
-                 timeout: 15_000,
-                 external: true
+          case Hybridsocial.HTTP.post(
+                 inbox_url,
+                 body,
+                 headers,
+                 [recv_timeout: 15_000, timeout: 15_000, external: true] ++
+                   Application.get_env(:hybridsocial, :delivery_http_options, [])
                ) do
             {:ok, %{status_code: status}} when status in 200..299 ->
               {{:ok, status}, :ok}
@@ -471,8 +493,28 @@ defmodule Hybridsocial.Federation.Publisher do
         delivery.activity_body
         |> deliver(delivery.target_inbox, identity)
         |> record_result(delivery)
+        |> try_next_inbox(identity)
     end
   end
+
+  # One inbox stands for all followers on its server, so the others must not
+  # miss the activity because that one account is switched off.
+  defp try_next_inbox(
+         {:ok, %Delivery{status: "failed", error: @deactivated <> _} = delivery} = result,
+         identity
+       ) do
+    host = URI.parse(delivery.target_inbox).host
+
+    next =
+      delivery.activity_body
+      |> determine_recipients(identity)
+      |> Enum.filter(&(URI.parse(&1).host == host))
+
+    enqueue(delivery.activity_body, next, identity)
+    result
+  end
+
+  defp try_next_inbox(result, _identity), do: result
 
   defp record_result(result, delivery) do
     outcome =

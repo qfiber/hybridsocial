@@ -269,6 +269,9 @@ defmodule Hybridsocial.Federation.HTTPSignature do
   end
 
   @key_cache_prefix "httpsig:key:"
+  @last_key_prefix "httpsig:last_key:"
+  @last_key_ttl 7 * 86_400
+  @retry_fetch_after 300
 
   defp cached_public_key(key_id) do
     case Hybridsocial.Cache.get(@key_cache_prefix <> key_id) do
@@ -278,9 +281,30 @@ defmodule Hybridsocial.Federation.HTTPSignature do
   end
 
   defp fetch_and_cache_public_key(key_id) do
-    with {:ok, pem} <- fetch_public_key(key_id) do
-      Hybridsocial.Cache.set(@key_cache_prefix <> key_id, pem, key_cache_ttl())
-      {:ok, pem}
+    case fetch_public_key(key_id) do
+      {:ok, pem} ->
+        Hybridsocial.Cache.set(@key_cache_prefix <> key_id, pem, key_cache_ttl())
+        Hybridsocial.Cache.set(@last_key_prefix <> key_id, pem, @last_key_ttl)
+        {:ok, pem}
+
+      {:error, :unreachable} ->
+        last_known_key(key_id)
+
+      error ->
+        error
+    end
+  end
+
+  # The sender's server doesn't answer us now: the key it last gave us, for a week.
+  # One that answers that the key is gone (401, 404, 410) never gets here.
+  defp last_known_key(key_id) do
+    case Hybridsocial.Cache.get(@last_key_prefix <> key_id) do
+      pem when is_binary(pem) ->
+        Hybridsocial.Cache.set(@key_cache_prefix <> key_id, pem, @retry_fetch_after)
+        {:ok, pem}
+
+      _ ->
+        {:error, :fetch_failed}
     end
   end
 
@@ -310,6 +334,12 @@ defmodule Hybridsocial.Federation.HTTPSignature do
         if activitypub?(headers),
           do: extract_public_key(body, key_id),
           else: {:error, :not_activitypub}
+
+      {:ok, %{status_code: status}} when status >= 500 ->
+        {:error, :unreachable}
+
+      {:error, _} ->
+        {:error, :unreachable}
 
       _ ->
         {:error, :fetch_failed}
