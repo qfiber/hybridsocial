@@ -20,6 +20,7 @@ defmodule HybridsocialWeb.Api.V1.SitePageController do
             slug: slug,
             title: @default_titles[slug],
             body_html: "",
+            translations: %{},
             published: false,
             updated_at: nil
           }
@@ -31,6 +32,10 @@ defmodule HybridsocialWeb.Api.V1.SitePageController do
             slug: page.slug,
             title: page.title,
             body_html: page.body_html,
+            translations:
+              Map.new(page.translations, fn {code, translation} ->
+                {code, Map.take(translation, ["title", "body_html"])}
+              end),
             published: page.published,
             updated_at: page.updated_at
           }

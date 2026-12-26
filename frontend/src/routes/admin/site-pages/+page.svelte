@@ -3,18 +3,31 @@
   import { marked } from 'marked';
   import { addToast } from '$lib/stores/toast.js';
   import { getSitePages, updateSitePage, seedSitePages } from '$lib/api/admin.js';
-  import type { SitePage } from '$lib/api/admin.js';
+  import { isLocaleRtl } from '$lib/utils/i18n.js';
+  import LanguageTabs from '$lib/components/admin/LanguageTabs.svelte';
+  import type { SitePage, SitePageText } from '$lib/api/admin.js';
 
   let pages: SitePage[] = $state([]);
   let loading = $state(true);
   let selectedPage: SitePage | null = $state(null);
-  let editMarkdown = $state('');
-  let editTitle = $state('');
+  // Each page is written in English and translated to the other languages.
+  let lang = $state('en');
+  let texts = $state<Record<string, SitePageText>>({ en: { title: '', body_markdown: '' } });
   let editPublished = $state(false);
   let saving = $state(false);
   let previewMode = $state(false);
 
-  let previewHtml = $derived(editMarkdown ? marked(editMarkdown) as string : '');
+  let previewHtml = $derived(texts[lang].body_markdown ? marked(texts[lang].body_markdown) as string : '');
+  let written = $derived(Object.keys(texts).filter((code) => texts[code].title.trim() || texts[code].body_markdown.trim()));
+  let incomplete = $derived(
+    !texts.en.title.trim() ||
+      written.some((code) => code !== 'en' && !(texts[code].title.trim() && texts[code].body_markdown.trim()))
+  );
+
+  function selectLanguage(code: string) {
+    texts[code] ??= { title: '', body_markdown: '' };
+    lang = code;
+  }
 
   onMount(async () => {
     try {
@@ -31,19 +44,20 @@
 
   function selectPage(page: SitePage) {
     selectedPage = page;
-    editMarkdown = page.body_markdown;
-    editTitle = page.title;
+    lang = 'en';
+    texts = { en: { title: page.title, body_markdown: page.body_markdown }, ...$state.snapshot(page.translations) };
     editPublished = page.published;
     previewMode = false;
   }
 
   async function handleSave() {
-    if (!selectedPage) return;
+    if (!selectedPage || incomplete) return;
     saving = true;
     try {
       const updated = await updateSitePage(selectedPage.id, {
-        title: editTitle,
-        body_markdown: editMarkdown,
+        ...texts.en,
+        // A translation left empty is not sent, which removes it.
+        translations: Object.fromEntries(written.filter((code) => code !== 'en').map((code) => [code, texts[code]])),
         published: editPublished
       });
       pages = pages.map(p => p.id === updated.id ? updated : p);
@@ -76,7 +90,7 @@
 <div class="sp-layout">
   <div class="sp-header">
     <h2 class="sp-title">Site Pages</h2>
-    <p class="sp-subtitle">Manage your privacy policy, terms of service, and about page. Write in Markdown.</p>
+    <p class="sp-subtitle">Manage your privacy policy, terms of service, and about page. Write each page in English in Markdown, then switch language to translate it. Visitors see their own language, or English if there is no translation.</p>
   </div>
 
   {#if loading}
@@ -135,32 +149,45 @@
                 <input type="checkbox" bind:checked={editPublished} class="sp-toggle" />
                 Published
               </label>
-              <button class="sp-save-btn" onclick={handleSave} disabled={saving}>
+              <button class="sp-save-btn" onclick={handleSave} disabled={saving || incomplete}>
                 {saving ? 'Saving...' : 'Save'}
               </button>
             </div>
+          </div>
+
+          <div class="sp-languages">
+            <LanguageTabs value={lang} {written} onselect={selectLanguage} />
+            {#if incomplete}
+              <p class="sp-subtitle">Every page needs an English title, and each translation needs a title and text.</p>
+            {/if}
           </div>
 
           <div class="sp-editor-title-row">
             <input
               type="text"
               class="sp-title-input"
-              bind:value={editTitle}
+              dir="auto"
+              {lang}
+              bind:value={texts[lang].title}
               placeholder="Page title"
+              aria-label="Page title"
             />
           </div>
 
           {#if previewMode}
             {#if previewHtml}
               <!-- Sandboxed: another admin wrote this, and it is not sanitized yet. -->
-              <iframe class="sp-preview" title="Page preview" sandbox="" srcdoc={previewHtml}></iframe>
+              <iframe class="sp-preview" title="Page preview" sandbox="" srcdoc={`<html dir="${isLocaleRtl(lang) ? 'rtl' : 'ltr'}">${previewHtml}`}></iframe>
             {:else}
               <p class="sp-empty">No content yet. Switch to Edit to start writing.</p>
             {/if}
           {:else}
             <textarea
               class="sp-textarea"
-              bind:value={editMarkdown}
+              dir="auto"
+              {lang}
+              aria-label="Page text"
+              bind:value={texts[lang].body_markdown}
               placeholder="Write your page content in Markdown...
 
 # Heading 1
@@ -389,6 +416,14 @@ Regular paragraph text with **bold** and *italic*.
   .sp-save-btn:disabled {
     opacity: 0.6;
     cursor: not-allowed;
+  }
+
+  .sp-languages {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border-block-end: 1px solid var(--color-border);
   }
 
   .sp-editor-title-row {

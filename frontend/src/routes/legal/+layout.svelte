@@ -1,6 +1,7 @@
 <script lang="ts">
   import AppLayout from '$lib/components/layout/AppLayout.svelte';
   import BrandMark from '$lib/components/ui/BrandMark.svelte';
+  import LanguageMenu from '$lib/components/ui/LanguageMenu.svelte';
   import HostingPromo from '$lib/components/marketing/HostingPromo.svelte';
   import { isLoggedIn } from '$lib/stores/auth.js';
   import { t } from '$lib/stores/i18n.js';
@@ -24,12 +25,13 @@
 <div class="public-layout">
   <header class="public-header">
     <div class="public-header-inner">
-      <a href="/" class="public-logo">
+      <a href="/" class="public-logo" aria-label={$instanceName}>
         <BrandMark size={28} />
         <span>{$instanceName}</span>
       </a>
       <nav class="public-header-nav">
-        <a href="/login" class="header-login-btn">Sign in</a>
+        <LanguageMenu />
+        <a href="/login" class="header-login-btn">{$t('login.submit')}</a>
       </nav>
     </div>
   </header>
@@ -42,10 +44,10 @@
     <aside class="public-sidebar">
       <!-- Sign in card -->
       <div class="sidebar-card">
-        <h3 class="sidebar-card-title">Sign in</h3>
-        <p class="sidebar-card-text">Already have an account? Sign in to join the conversation.</p>
-        <a href="/login" class="sidebar-btn sidebar-btn-primary">Sign in</a>
-        <a href="/register" class="sidebar-btn sidebar-btn-outline">Create account</a>
+        <h3 class="sidebar-card-title">{$t('login.submit')}</h3>
+        <p class="sidebar-card-text">{$t('legal.sign_in_hint')}</p>
+        <a href="/login" class="sidebar-btn sidebar-btn-primary">{$t('login.submit')}</a>
+        <a href="/register" class="sidebar-btn sidebar-btn-outline">{$t('auth.register')}</a>
       </div>
 
       <!-- Upsell card (shared component; also appears inline on About) -->
@@ -54,10 +56,10 @@
 
       <!-- Links card -->
       <div class="sidebar-card sidebar-card-links">
-        <a href="/legal/about">About this server</a>
+        <a href="/legal/about">{$t('legal.about')}</a>
         <a href="/legal/rules">{$t('rules.title')}</a>
-        <a href="/legal/privacy">Privacy Policy</a>
-        <a href="/legal/terms">Terms of Service</a>
+        <a href="/legal/privacy">{$t('cookies.privacy')}</a>
+        <a href="/legal/terms">{$t('cookies.terms')}</a>
       </div>
     </aside>
   </div>
@@ -65,10 +67,10 @@
   <footer class="public-footer">
     <div class="public-footer-inner">
       <div class="footer-links">
-        <a href="/legal/about">About</a>
+        <a href="/legal/about">{$t('footer.about')}</a>
         <a href="/legal/rules">{$t('footer.rules')}</a>
-        <a href="/legal/privacy">Privacy</a>
-        <a href="/legal/terms">Terms</a>
+        <a href="/legal/privacy">{$t('footer.privacy')}</a>
+        <a href="/legal/terms">{$t('footer.terms')}</a>
       </div>
       <div class="footer-copy">&copy; {new Date().getFullYear()} {$instanceName}</div>
     </div>
@@ -111,6 +113,7 @@
   }
 
   .public-logo {
+    min-width: 0;
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
@@ -121,12 +124,31 @@
   }
 
   .public-header-nav {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: var(--space-3);
   }
 
+  .public-logo > :global(:first-child) {
+    flex-shrink: 0;
+  }
+
+  .public-logo span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The logo alone fits beside the language menu and the sign-in button. */
+  @media (max-width: 480px) {
+    .public-logo span {
+      display: none;
+    }
+  }
+
   .header-login-btn {
+    white-space: nowrap;
     padding: var(--space-1) var(--space-4);
     background: var(--color-primary);
     color: var(--color-text-on-primary);

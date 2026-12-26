@@ -1,51 +1,49 @@
 <script lang="ts">
   // Managed hosting CTA — shown on the About page for everyone (logged-in
   // and anonymous). Also used in the anonymous legal sidebar.
+  import { t } from '$lib/stores/i18n.js';
+
   let {
     variant = 'card',
     href = 'https://hybridsocial.io/hosting',
-    headline = 'Launch your own server',
-    subhead = 'Get a fully managed instance. We handle the infrastructure, updates, and security — you focus on building your community.',
   }: {
     variant?: 'card' | 'inline';
     href?: string;
-    headline?: string;
-    subhead?: string;
   } = $props();
 </script>
 
-<aside class="hosting-promo hosting-promo-{variant}" aria-label="Managed hosting promotion">
-  <div class="hosting-badge">Managed hosting</div>
+<aside class="hosting-promo hosting-promo-{variant}" aria-label={$t('hosting.badge')}>
+  <div class="hosting-badge">{$t('hosting.badge')}</div>
 
-  <h3 class="hosting-headline">{headline}</h3>
+  <h3 class="hosting-headline">{$t('hosting.title')}</h3>
 
-  <p class="hosting-sub">{subhead}</p>
+  <p class="hosting-sub">{$t('hosting.hint')}</p>
 
   <ul class="hosting-features">
     <li>
       <svg class="check" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-      Your own domain &amp; branding
+      {$t('hosting.domain')}
     </li>
     <li>
       <svg class="check" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-      Automatic updates &amp; backups
+      {$t('hosting.updates')}
     </li>
     <li>
       <svg class="check" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-      Full federation support
+      {$t('hosting.federation')}
     </li>
     <li>
       <svg class="check" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-      Priority support
+      {$t('hosting.support')}
     </li>
   </ul>
 
   <a class="hosting-cta" {href} target="_blank" rel="noopener">
-    Get started
+    {$t('hosting.cta')}
     <span aria-hidden="true" class="cta-arrow">→</span>
   </a>
 
-  <p class="hosting-footnote">Plans start at $9/month</p>
+  <p class="hosting-footnote">{$t('hosting.price')}</p>
 </aside>
 
 <style>
@@ -166,6 +164,14 @@
 
   .hosting-cta:hover .cta-arrow {
     transform: translateX(3px);
+  }
+
+  :global([dir='rtl']) .cta-arrow {
+    transform: scaleX(-1);
+  }
+
+  :global([dir='rtl']) .hosting-cta:hover .cta-arrow {
+    transform: translateX(-3px) scaleX(-1);
   }
 
   .hosting-footnote {

@@ -456,12 +456,18 @@ export function unverifyUser(id: string, reason?: string): Promise<{ data: Admin
 }
 
 // Site Pages (legal / about)
+export interface SitePageText {
+  title: string;
+  body_markdown: string;
+}
+
 export interface SitePage {
   id: string;
   slug: string;
   title: string;
   body_markdown: string;
   body_html: string;
+  translations: Record<string, SitePageText>;
   published: boolean;
   last_edited_by: string | null;
   updated_at: string;
@@ -476,7 +482,7 @@ export function getSitePage(id: string): Promise<SitePage> {
   return api.get<{ data: SitePage }>(`/api/v1/admin/site_pages/${id}`).then((r) => r.data);
 }
 
-export function updateSitePage(id: string, attrs: { title?: string; body_markdown?: string; published?: boolean }): Promise<SitePage> {
+export function updateSitePage(id: string, attrs: { title?: string; body_markdown?: string; translations?: Record<string, SitePageText>; published?: boolean }): Promise<SitePage> {
   return api.put<{ data: SitePage }>(`/api/v1/admin/site_pages/${id}`, attrs).then((r) => r.data);
 }
 

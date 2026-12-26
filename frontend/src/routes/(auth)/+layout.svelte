@@ -2,8 +2,9 @@
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
   import { instanceName } from '$lib/stores/instance.js';
-  import { t, locale, availableLocales, switchLocale } from '$lib/stores/i18n.js';
+  import { t } from '$lib/stores/i18n.js';
   import BrandMark from '$lib/components/ui/BrandMark.svelte';
+  import LanguageMenu from '$lib/components/ui/LanguageMenu.svelte';
   import Toast from '$lib/components/ui/Toast.svelte';
   import { cookieConsent, hasConsented } from '$lib/stores/consent.js';
   import CookieBanner from '$lib/components/ui/CookieBanner.svelte';
@@ -160,18 +161,10 @@
   <!-- Right: Auth form -->
   <div class="landing-form">
     <div class="landing-form-inner">
-      <select
-        class="landing-language"
-        aria-label={$t('settings.language_interface')}
-        value={$locale}
-        onchange={(e) => switchLocale(e.currentTarget.value)}
-      >
-        {#each $availableLocales.filter((l) => l.translated) as loc (loc.code)}
-          <option value={loc.code} lang={loc.code}>{loc.nativeName}</option>
-        {/each}
-      </select>
-
-      {@render children()}
+      <div class="landing-card">
+        {@render children()}
+        <div class="landing-language"><LanguageMenu /></div>
+      </div>
 
       <footer class="landing-footer">
         <a href="/legal/about">{$t('footer.about')}</a>
@@ -690,18 +683,20 @@
     }
   }
 
+  .landing-card {
+    position: relative;
+  }
+
+  /* Room for the language menu above whatever the page starts with. */
+  .landing-card > :global(:first-child) {
+    padding-block-start: 56px;
+  }
+
+  /* Sits in the top corner of the card each auth page starts with. */
   .landing-language {
-    display: block;
-    margin-inline-start: auto;
-    margin-block-end: var(--space-4);
-    padding: var(--space-2) var(--space-3);
-    min-height: 44px;
-    font-size: var(--text-sm);
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    cursor: pointer;
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline-end: var(--space-2);
   }
 
   /* ---- Footer ---- */
