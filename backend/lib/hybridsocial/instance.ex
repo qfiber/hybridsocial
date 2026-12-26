@@ -257,28 +257,55 @@ defmodule Hybridsocial.Instance do
     }
   end
 
+  @doc "The rules as clients get them. `translations` has the shape Mastodon uses."
   def rules do
-    try do
-      from(r in "instance_settings",
-        where: r.key == "instance_rules",
-        select: r.value
-      )
-      |> Repo.one()
-      |> case do
-        %{"value" => rules} when is_list(rules) ->
-          rules
-          |> Enum.with_index(1)
-          |> Enum.map(fn {text, id} ->
-            %{id: to_string(id), text: text, hint: ""}
-          end)
+    stored_rules()
+    |> Enum.with_index(1)
+    |> Enum.map(fn {rule, id} -> Map.put(rule, "id", to_string(id)) end)
+  end
 
-        _ ->
-          []
-      end
-    rescue
+  @doc "The rules as the admin saved them. The seeded ones are plain strings."
+  def stored_rules do
+    case Config.get("instance_rules", []) do
+      rules when is_list(rules) -> Enum.map(rules, &stored_rule/1)
       _ -> []
     end
   end
+
+  defp stored_rule(text) when is_binary(text), do: stored_rule(%{"text" => text})
+
+  defp stored_rule(rule) do
+    %{
+      "text" => rule["text"] || "",
+      "hint" => rule["hint"] || "",
+      "translations" => rule["translations"] || %{}
+    }
+  end
+
+  @doc """
+  Applies an admin's changes to a rule. The rule itself is the English text;
+  `translations` maps a bare language code ("ar", never "ar_EG") to its text and hint.
+  """
+  def change_rule(rule \\ %{}, params) do
+    rule = rule |> Map.merge(Map.take(params, ~w(text hint translations))) |> stored_rule()
+
+    if valid_rule_text?(rule) and is_map(rule["translations"]) and
+         Enum.all?(rule["translations"], &valid_translation?/1) do
+      {:ok, rule}
+    else
+      {:error, :invalid_rule}
+    end
+  end
+
+  defp valid_translation?({code, translation}) do
+    code != "en" and code =~ ~r/\A[a-z]{2,3}\z/ and valid_rule_text?(translation)
+  end
+
+  defp valid_rule_text?(%{"text" => text, "hint" => hint})
+       when is_binary(text) and is_binary(hint),
+       do: String.trim(text) != ""
+
+  defp valid_rule_text?(_), do: false
 
   defp analytics_config do
     provider = Config.get("analytics_provider", "none")
@@ -328,7 +355,7 @@ defmodule Hybridsocial.Instance do
 
       handle ->
         case Repo.one(
-               from(i in "identities",
+               from(i in Hybridsocial.Accounts.Identity,
                  where: i.handle == ^handle and is_nil(i.deleted_at),
                  select: %{
                    id: i.id,

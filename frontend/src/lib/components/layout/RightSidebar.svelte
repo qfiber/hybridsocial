@@ -545,6 +545,8 @@
     <nav class="footer-links" aria-label={$t('discover.footer_label')}>
       <a href="/legal/about" class="footer-link">{$t('footer.about')}</a>
       <span class="footer-dot" aria-hidden="true">&middot;</span>
+      <a href="/legal/rules" class="footer-link">{$t('footer.rules')}</a>
+      <span class="footer-dot" aria-hidden="true">&middot;</span>
       <a href="/legal/privacy" class="footer-link">{$t('footer.privacy')}</a>
       <span class="footer-dot" aria-hidden="true">&middot;</span>
       <a href="/legal/terms" class="footer-link">{$t('footer.terms')}</a>

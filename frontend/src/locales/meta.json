@@ -1,6 +1,6 @@
 [
-  { "code": "en", "name": "English", "nativeName": "English" },
-  { "code": "ar", "name": "Arabic", "nativeName": "العربية", "rtl": true },
+  { "code": "en", "name": "English", "nativeName": "English", "translated": true },
+  { "code": "ar", "name": "Arabic", "nativeName": "العربية", "rtl": true, "translated": true },
   { "code": "he", "name": "Hebrew", "nativeName": "עברית", "rtl": true },
   { "code": "es", "name": "Spanish", "nativeName": "Español" },
   { "code": "fr", "name": "French", "nativeName": "Français" },

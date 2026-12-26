@@ -1166,36 +1166,26 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
 
   def list_rules(conn, _params) do
     with :ok <- require_permission(conn, "settings.view") do
-      rules = Hybridsocial.Config.get("instance_rules", [])
-      rules = if is_list(rules), do: rules, else: []
+      rules = Hybridsocial.Instance.stored_rules()
 
-      indexed =
-        rules
-        |> Enum.with_index()
-        |> Enum.map(fn {rule, i} ->
-          %{
-            id: i,
-            text: rule["text"] || rule[:text] || "",
-            hint: rule["hint"] || rule[:hint] || ""
-          }
-        end)
-
-      json(conn, indexed)
+      json(
+        conn,
+        rules |> Enum.with_index() |> Enum.map(fn {rule, i} -> Map.put(rule, "id", i) end)
+      )
     else
       {:error, perm} -> deny(conn, perm)
     end
   end
 
-  def create_rule(conn, %{"text" => text} = params) do
-    with :ok <- require_permission(conn, "settings.manage") do
-      rules = Hybridsocial.Config.get("instance_rules", [])
-      rules = if is_list(rules), do: rules, else: []
+  def create_rule(conn, params) do
+    with :ok <- require_permission(conn, "settings.manage"),
+         {:ok, rule} <- Hybridsocial.Instance.change_rule(params) do
+      rules = Hybridsocial.Instance.stored_rules()
+      Hybridsocial.Config.set("instance_rules", rules ++ [rule])
 
-      new_rule = %{"text" => text, "hint" => params["hint"] || ""}
-      Hybridsocial.Config.set("instance_rules", rules ++ [new_rule])
-
-      json(conn, %{id: length(rules), text: text, hint: params["hint"] || ""})
+      json(conn, Map.put(rule, "id", length(rules)))
     else
+      {:error, :invalid_rule} -> invalid_rule(conn)
       {:error, perm} -> deny(conn, perm)
     end
   end
@@ -1203,19 +1193,17 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
   def update_rule(conn, %{"index" => index_str} = params) do
     with :ok <- require_permission(conn, "settings.manage") do
       index = String.to_integer(index_str)
-      rules = Hybridsocial.Config.get("instance_rules", [])
-      rules = if is_list(rules), do: rules, else: []
+      rules = Hybridsocial.Instance.stored_rules()
 
       if index >= 0 and index < length(rules) do
-        updated = %{
-          "text" => params["text"] || Enum.at(rules, index)["text"],
-          "hint" => params["hint"] || Enum.at(rules, index)["hint"]
-        }
+        case rules |> Enum.at(index) |> Hybridsocial.Instance.change_rule(params) do
+          {:ok, rule} ->
+            Hybridsocial.Config.set("instance_rules", List.replace_at(rules, index, rule))
+            json(conn, Map.put(rule, "id", index))
 
-        rules = List.replace_at(rules, index, updated)
-        Hybridsocial.Config.set("instance_rules", rules)
-
-        json(conn, %{id: index, text: updated["text"], hint: updated["hint"]})
+          {:error, :invalid_rule} ->
+            invalid_rule(conn)
+        end
       else
         conn |> put_status(:not_found) |> json(%{error: "rule.not_found"})
       end
@@ -1227,8 +1215,7 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
   def delete_rule(conn, %{"index" => index_str}) do
     with :ok <- require_permission(conn, "settings.manage") do
       index = String.to_integer(index_str)
-      rules = Hybridsocial.Config.get("instance_rules", [])
-      rules = if is_list(rules), do: rules, else: []
+      rules = Hybridsocial.Instance.stored_rules()
 
       if index >= 0 and index < length(rules) do
         rules = List.delete_at(rules, index)
@@ -1242,6 +1229,9 @@ defmodule HybridsocialWeb.Api.V1.AdminController do
       {:error, perm} -> deny(conn, perm)
     end
   end
+
+  defp invalid_rule(conn),
+    do: conn |> put_status(:unprocessable_entity) |> json(%{error: "rule.invalid"})
 
   # ── Announcements ───────────────────────────────────────────────────
 

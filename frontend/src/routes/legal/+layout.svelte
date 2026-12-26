@@ -3,6 +3,7 @@
   import BrandMark from '$lib/components/ui/BrandMark.svelte';
   import HostingPromo from '$lib/components/marketing/HostingPromo.svelte';
   import { isLoggedIn } from '$lib/stores/auth.js';
+  import { t } from '$lib/stores/i18n.js';
   import { instanceName } from '$lib/stores/instance.js';
 
   let { children } = $props();
@@ -54,6 +55,7 @@
       <!-- Links card -->
       <div class="sidebar-card sidebar-card-links">
         <a href="/legal/about">About this server</a>
+        <a href="/legal/rules">{$t('rules.title')}</a>
         <a href="/legal/privacy">Privacy Policy</a>
         <a href="/legal/terms">Terms of Service</a>
       </div>
@@ -64,6 +66,7 @@
     <div class="public-footer-inner">
       <div class="footer-links">
         <a href="/legal/about">About</a>
+        <a href="/legal/rules">{$t('footer.rules')}</a>
         <a href="/legal/privacy">Privacy</a>
         <a href="/legal/terms">Terms</a>
       </div>

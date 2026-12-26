@@ -23,7 +23,7 @@ let currentLocale = 'en';
 let englishTranslations: Translations = en;
 let translations: Translations = en;
 let loadedLocales: Record<string, Translations> = { en };
-let availableLocales: { code: string; name: string; nativeName: string; rtl?: boolean }[] = meta;
+let availableLocales: { code: string; name: string; nativeName: string; rtl?: boolean; translated?: boolean }[] = meta;
 
 /**
  * CLDR plural categories, widest → narrowest. English uses one/other;
@@ -106,7 +106,7 @@ const ERROR_FALLBACKS: Record<string, string> = {
 export function tError(errorKey: string): string {
   const translated = t(`error.${errorKey}`);
   if (translated !== `error.${errorKey}`) return translated;
-  return ERROR_FALLBACKS[errorKey] || 'Something went wrong. Please try again.';
+  return ERROR_FALLBACKS[errorKey] || t('error.unknown');
 }
 
 /**
@@ -140,6 +140,8 @@ export async function setLocale(locale: string): Promise<void> {
   if (locale === 'en') {
     translations = englishTranslations;
     currentLocale = 'en';
+    // Remembered too, or a browser set to Arabic would go back to Arabic.
+    if (typeof localStorage !== 'undefined') localStorage.setItem('hs_locale', 'en');
     return;
   }
 

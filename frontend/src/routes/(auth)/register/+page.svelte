@@ -4,6 +4,9 @@
   import Captcha from '$lib/components/auth/Captcha.svelte';
   import { api } from '$lib/api/client.js';
   import { ApiError } from '$lib/api/client.js';
+  import { getInstanceInfo } from '$lib/api/instance.js';
+  import type { InstanceRule } from '$lib/api/types.js';
+  import RulesList from '$lib/components/ui/RulesList.svelte';
   import { powFields } from '$lib/utils/pow.js';
   import { tError } from '$lib/utils/i18n.js';
   import { t, locale } from '$lib/stores/i18n.js';
@@ -106,9 +109,13 @@
     (!captchaWidget || captchaToken.length > 0)
   );
 
+  let rules = $state<InstanceRule[]>([]);
+
   onMount(() => {
     checkCaptcha();
     fetchPlans();
+    // The form works without them; the footer links to the rules too.
+    getInstanceInfo().then((info) => (rules = info.rules)).catch(() => {});
   });
 
   async function fetchPlans() {
@@ -161,7 +168,7 @@
 
     loading = true;
     try {
-      const body: Record<string, unknown> = { handle, email, password, password_confirmation: passwordConfirm, ...(await powFields()) };
+      const body: Record<string, unknown> = { handle, email, password, password_confirmation: passwordConfirm, locale: $locale, ...(await powFields()) };
       if (captchaProvider !== 'none' && captcha) {
         body.captcha_token = await captcha.getToken();
       }
@@ -171,11 +178,11 @@
       success = true;
     } catch (err) {
       if (err instanceof ApiError) {
-        error = err.body.error_description || tError(err.body.error);
+        error = tError(err.body.error);
         if (err.body.details) {
           fieldErrors = {};
           for (const [field, messages] of Object.entries(err.body.details)) {
-            fieldErrors[field] = messages[0] === 'has already been taken' ? $t('signup.taken') : messages[0];
+            fieldErrors[field] = fieldError(field, messages[0]);
           }
         }
       } else {
@@ -186,6 +193,16 @@
     } finally {
       loading = false;
     }
+  }
+
+  // The server words these in English.
+  function fieldError(field: string, message: string): string {
+    if (message === 'has already been taken') return $t('signup.taken');
+    if (message === 'is reserved') return tError('auth.handle_reserved');
+    if (field === 'handle') return $t('signup.handle_rule');
+    if (field === 'email') return $t('signup.email_invalid');
+    if (field === 'password') return $t('signup.password_range');
+    return message;
   }
 
   function formatPrice(cents: number, currency: string): string {
@@ -370,6 +387,17 @@
           </div>
         {/if}
 
+        {#if rules.length > 0}
+          <section class="auth-field auth-rules">
+            <h2 class="auth-label">{$t('rules.title')}</h2>
+            <p class="auth-rules-text">
+              {$t('rules.agree')}
+              <a href="/legal/rules" target="_blank" rel="noopener" class="auth-link">{$t('rules.read')}</a>
+            </p>
+            <RulesList {rules} compact />
+          </section>
+        {/if}
+
         <div class="auth-field auth-checkbox-field">
           <label class="auth-checkbox-label">
             <input type="checkbox" bind:checked={agreedToTerms} disabled={loading} class="auth-checkbox" />
@@ -510,6 +538,12 @@
 {/if}
 
 <style>
+  .auth-rules-text {
+    font-size: var(--text-sm);
+    color: var(--color-text-secondary);
+    margin-block-end: var(--space-2);
+  }
+
   .register-layout {
     display: flex;
     gap: 32px;

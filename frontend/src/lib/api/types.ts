@@ -445,9 +445,15 @@ export interface InstanceInfo {
   analytics?: unknown;
 }
 
-export interface InstanceRule {
-  id: string;
+export interface RuleText {
   text: string;
+  hint: string;
+}
+
+export interface InstanceRule extends RuleText {
+  id: string;
+  /** By language code. The rule itself is in English. */
+  translations: Record<string, RuleText>;
 }
 
 export interface InstanceStats {

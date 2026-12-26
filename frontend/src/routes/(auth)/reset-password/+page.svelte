@@ -78,7 +78,7 @@
       emailSent = true;
     } catch (err) {
       if (err instanceof ApiError) {
-        error = err.body.error_description || tError(err.body.error);
+        error = tError(err.body.error);
       } else {
         error = tError('unknown');
       }

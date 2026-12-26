@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
   import { instanceName } from '$lib/stores/instance.js';
-  import { t } from '$lib/stores/i18n.js';
+  import { t, locale, availableLocales, switchLocale } from '$lib/stores/i18n.js';
   import BrandMark from '$lib/components/ui/BrandMark.svelte';
   import Toast from '$lib/components/ui/Toast.svelte';
   import { cookieConsent, hasConsented } from '$lib/stores/consent.js';
@@ -160,10 +160,22 @@
   <!-- Right: Auth form -->
   <div class="landing-form">
     <div class="landing-form-inner">
+      <select
+        class="landing-language"
+        aria-label={$t('settings.language_interface')}
+        value={$locale}
+        onchange={(e) => switchLocale(e.currentTarget.value)}
+      >
+        {#each $availableLocales.filter((l) => l.translated) as loc (loc.code)}
+          <option value={loc.code} lang={loc.code}>{loc.nativeName}</option>
+        {/each}
+      </select>
+
       {@render children()}
 
       <footer class="landing-footer">
         <a href="/legal/about">{$t('footer.about')}</a>
+        <a href="/legal/rules">{$t('footer.rules')}</a>
         <a href="/legal/privacy">{$t('footer.privacy')}</a>
         <a href="/legal/terms">{$t('footer.terms')}</a>
       </footer>
@@ -676,6 +688,20 @@
     .float-a, .float-b, .float-c, .float-d {
       animation: none !important;
     }
+  }
+
+  .landing-language {
+    display: block;
+    margin-inline-start: auto;
+    margin-block-end: var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    min-height: 44px;
+    font-size: var(--text-sm);
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    cursor: pointer;
   }
 
   /* ---- Footer ---- */

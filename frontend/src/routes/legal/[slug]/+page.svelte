@@ -5,6 +5,8 @@
   import type { PublicSitePage } from '$lib/api/site-pages.js';
   import type { InstanceRule } from '$lib/api/types.js';
   import HostingPromo from '$lib/components/marketing/HostingPromo.svelte';
+  import RulesList from '$lib/components/ui/RulesList.svelte';
+  import { t } from '$lib/stores/i18n.js';
   import { instanceName } from '$lib/stores/instance.js';
 
   let sitePage: PublicSitePage | null = $state(null);
@@ -88,16 +90,9 @@
 
     {#if isAbout && rules.length > 0}
       <section class="server-rules">
-        <h2 class="rules-title">Server Rules</h2>
-        <p class="rules-subtitle">By using this server, you agree to follow these rules.</p>
-        <ol class="rules-list">
-          {#each rules as rule, i (rule.id)}
-            <li class="rules-item" style="animation-delay: {0.05 * i}s">
-              <span class="rules-number">{i + 1}</span>
-              <span class="rules-text">{rule.text}</span>
-            </li>
-          {/each}
-        </ol>
+        <h2 class="rules-title">{$t('rules.title')}</h2>
+        <p class="rules-subtitle">{$t('rules.agree')}</p>
+        <RulesList {rules} />
       </section>
     {/if}
 
@@ -235,51 +230,6 @@
     font-size: var(--text-sm);
     color: var(--color-text-secondary);
     margin-block-end: var(--space-5);
-  }
-
-  .rules-list {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-  }
-
-  .rules-item {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-4);
-    padding: var(--space-4);
-    background: var(--color-surface);
-    border-radius: var(--radius-lg);
-    animation: fadeUp 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
-    transition: background 0.2s ease;
-  }
-
-  .rules-item:hover {
-    background: var(--color-primary-soft);
-  }
-
-  .rules-number {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--radius-full);
-    background: var(--color-primary);
-    color: var(--color-text-on-primary);
-    font-size: var(--text-xs);
-    font-weight: 700;
-    flex-shrink: 0;
-  }
-
-  .rules-text {
-    font-size: var(--text-sm);
-    color: var(--color-text);
-    line-height: 1.6;
-    padding-block-start: 3px;
   }
 
   /* ---- Entrance animations ---- */
