@@ -832,10 +832,14 @@ defmodule Hybridsocial.Federation.Inbox do
 
   # --- Announce (Boost) ---
 
-  defp handle_announce(%{"actor" => actor_ap_id, "object" => object_ap_id})
-       when is_binary(actor_ap_id) and is_binary(object_ap_id) do
-    with {:ok, remote_identity} <- resolve_or_create_remote_identity(actor_ap_id),
-         {:ok, post} <- resolve_announced_post(object_ap_id, remote_identity) do
+  defp handle_announce(%{"actor" => actor_ap_id, "object" => object})
+       when is_binary(actor_ap_id) and (is_binary(object) or is_map(object)) do
+    object_ap_id = normalize_object_id(object)
+
+    with true <- is_binary(object_ap_id) || {:error, :invalid_announce_activity},
+         {:ok, remote_identity} <- resolve_or_create_remote_identity(actor_ap_id),
+         {:ok, post} <-
+           resolve_announced_post(object_ap_id, remote_identity, own_object(object, actor_ap_id)) do
       Hybridsocial.Social.Posts.boost(post.id, remote_identity.id)
     end
   end
@@ -845,13 +849,21 @@ defmodule Hybridsocial.Federation.Inbox do
   # A boost can be of a post we don't have, and a PeerTube channel publishes its
   # videos that way. Fetched only when someone here follows the booster, so that
   # strangers can't make us load whatever they like.
-  defp resolve_announced_post(ap_id, booster) do
+  defp resolve_announced_post(ap_id, booster, object) do
     with {:error, :post_not_found} <- resolve_local_post(ap_id) do
       if followed_locally?(booster.id) and not LocalUrl.local_url?(ap_id),
-        do: fetch_announced_post(ap_id),
+        do: fetch_announced_post(ap_id, object),
         else: {:error, :post_not_found}
     end
   end
+
+  # bird.makeup sends the whole post in the boost. Taken as it is only from the
+  # post's own server, which signed it; anyone else's is fetched.
+  defp own_object(%{"id" => id} = object, actor) when is_binary(id) do
+    if ActivityMapper.extract_domain(id) == ActivityMapper.extract_domain(actor), do: object
+  end
+
+  defp own_object(_, _actor), do: nil
 
   defp followed_locally?(identity_id) do
     Hybridsocial.Social.Follow
@@ -863,9 +875,9 @@ defmodule Hybridsocial.Federation.Inbox do
   @announced_types ~w(Note Article Question Page Video Audio Image Event)
 
   # Goes through the same checks as a Create from the author would.
-  defp fetch_announced_post(ap_id) do
+  defp fetch_announced_post(ap_id, object) do
     with {:ok, %{"type" => type} = object} when type in @announced_types <-
-           ObjectResolver.resolve(ap_id),
+           if(object, do: {:ok, object}, else: ObjectResolver.resolve(ap_id)),
          author when is_binary(author) <- author_id(object["attributedTo"]),
          create =
            list_recipients(%{
@@ -946,7 +958,7 @@ defmodule Hybridsocial.Federation.Inbox do
           actor_attrs = ActivityMapper.to_actor(object)
 
           remote_identity
-          |> Identity.update_changeset(%{
+          |> Identity.remote_profile_changeset(%{
             display_name: actor_attrs[:display_name],
             avatar_url: actor_attrs[:avatar_url]
           })
@@ -1365,7 +1377,7 @@ defmodule Hybridsocial.Federation.Inbox do
           case Jason.decode(body) do
             {:ok, account} ->
               %{
-                display_name: account["display_name"],
+                display_name: ActivityMapper.display_name(account["display_name"]),
                 bio: account["note"],
                 avatar_url: account["avatar"],
                 header_url: account["header"],
@@ -1444,7 +1456,7 @@ defmodule Hybridsocial.Federation.Inbox do
 
   defp parse_actor_profile(actor) do
     %{
-      display_name: actor["name"],
+      display_name: ActivityMapper.display_name(actor["name"]),
       bio: actor["summary"],
       avatar_url: actor_media_url(actor["icon"]),
       header_url: actor_media_url(actor["image"]),

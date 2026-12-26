@@ -1,7 +1,8 @@
 defmodule Hybridsocial.Federation.PublisherTest do
-  use Hybridsocial.DataCase, async: true
+  # async: false, the delivery stub is app env.
+  use Hybridsocial.DataCase, async: false
 
-  alias Hybridsocial.Federation.Publisher
+  alias Hybridsocial.Federation.{Delivery, Publisher}
   alias Hybridsocial.Federation.ActivityBuilder
 
   @public "https://www.w3.org/ns/activitystreams#Public"
@@ -191,6 +192,78 @@ defmodule Hybridsocial.Federation.PublisherTest do
 
       assert {:error, "missing_private_key"} =
                Publisher.deliver(activity, "https://remote.example/inbox", identity)
+    end
+  end
+
+  describe "a switched-off account on another server" do
+    @host "https://203.0.113.20"
+    @deactivated ~s(HTTP 404: "User deactivated")
+
+    setup do
+      author = create_user("author9", "author9@example.com")
+      for name <- ~w(gone alive), do: follow_from("#{@host}/users/#{name}", author)
+      %{author: author}
+    end
+
+    defp follow_from(url, author) do
+      follower =
+        Repo.insert!(%Hybridsocial.Accounts.Identity{
+          type: "user",
+          handle: "r#{System.unique_integer([:positive])}",
+          is_local: false,
+          ap_actor_url: url,
+          inbox_url: "#{url}/inbox"
+        })
+
+      Repo.insert!(%Hybridsocial.Social.Follow{
+        follower_id: follower.id,
+        followee_id: author.id,
+        status: :accepted
+      })
+    end
+
+    defp failed(inbox, error, author) do
+      Repo.insert!(%Hybridsocial.Federation.Delivery{
+        activity_id: "https://local.test/a/1",
+        actor_id: author.id,
+        target_inbox: inbox,
+        status: "failed",
+        error: error
+      })
+    end
+
+    test "gets nothing more, and the others on its server don't miss out", %{author: author} do
+      activity = %{"id" => "https://local.test/a/2", "type" => "Create", "to" => [@public]}
+
+      failed("#{@host}/users/gone/inbox", @deactivated, author)
+
+      assert Publisher.determine_recipients(activity, author) == ["#{@host}/users/alive/inbox"]
+
+      # Any other refusal doesn't stop delivery.
+      failed("#{@host}/users/alive/inbox", "HTTP 404: x", author)
+      assert Publisher.determine_recipients(activity, author) == ["#{@host}/users/alive/inbox"]
+
+      failed("#{@host}/users/alive/inbox", @deactivated, author)
+      assert Publisher.determine_recipients(activity, author) == []
+    end
+
+    test "found out on a delivery, another inbox there gets it", %{author: author} do
+      Application.put_env(:hybridsocial, :delivery_http_options, plug: {Req.Test, __MODULE__})
+      on_exit(fn -> Application.delete_env(:hybridsocial, :delivery_http_options) end)
+      Req.Test.stub(__MODULE__, &Plug.Conn.send_resp(&1, 404, ~s("User deactivated")))
+
+      activity = %{"id" => "https://local.test/a/2", "type" => "Create", "to" => [@public]}
+      :ok = Publisher.enqueue(activity, ["#{@host}/users/gone/inbox"], author)
+      [delivery] = Publisher.claim_pending(10)
+      assert {:ok, %Delivery{status: "failed"}} = Publisher.process_delivery(delivery)
+
+      assert [%Delivery{} = next] = Publisher.claim_pending(10)
+      assert next.target_inbox == "#{@host}/users/alive/inbox"
+      assert next.activity_id == activity["id"]
+
+      # And ends there once nobody is left.
+      assert {:ok, %Delivery{status: "failed"}} = Publisher.process_delivery(next)
+      assert Publisher.claim_pending(10) == []
     end
   end
 end

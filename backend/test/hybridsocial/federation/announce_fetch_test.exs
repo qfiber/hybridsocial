@@ -141,4 +141,53 @@ defmodule Hybridsocial.Federation.AnnounceFetchTest do
 
     assert {:ok, %Boost{}} = announce()
   end
+
+  # As bird.makeup sends a retweet; its server isn't asked for the post.
+  describe "a boost that holds the whole post" do
+    setup ctx do
+      {:ok, _} = Social.follow(ctx.follower.id, ctx.channel.id)
+      Req.Test.stub(__MODULE__, &Plug.Conn.send_resp(&1, 404, ""))
+      :ok
+    end
+
+    defp announce_note(note) do
+      Inbox.process(%{
+        "id" => "#{@host}/statuses/2/activity",
+        "type" => "Announce",
+        "actor" => @channel,
+        "object" =>
+          Map.merge(
+            %{
+              "id" => "#{@host}/statuses/1",
+              "type" => "Note",
+              "content" => "<p>A retweet</p>",
+              "attributedTo" => @account,
+              "to" => ["#{@account}/followers"],
+              "cc" => [@public]
+            },
+            note
+          ),
+        "to" => ["#{@channel}/followers"],
+        "cc" => [@public]
+      })
+    end
+
+    test "takes it from the post's own server", ctx do
+      assert {:ok, %Boost{} = boost} = announce_note(%{})
+      assert boost.identity_id == ctx.channel.id
+      post = Post |> Repo.get!(boost.post_id) |> Repo.preload(:identity)
+      assert post.ap_id == "#{@host}/statuses/1"
+      assert post.identity.ap_actor_url == @account
+    end
+
+    test "never from another server, nor in another server's name" do
+      assert {:error, _} = announce_note(%{"id" => "https://203.0.113.99/statuses/1"})
+      assert {:error, _} = announce_note(%{"attributedTo" => "https://203.0.113.99/users/x"})
+      assert Repo.aggregate(Post, :count) == 0
+    end
+
+    test "a boosted Like (Lemmy) is passed over" do
+      assert {:error, :post_not_found} = announce_note(%{"type" => "Like"})
+    end
+  end
 end
