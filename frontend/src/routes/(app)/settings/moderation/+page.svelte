@@ -96,7 +96,7 @@
     try {
       await appealTakedown(target.id, reason);
       // Reflect the new state locally: an active takedown becomes "appealed".
-      takedowns = takedowns.map((t) => (t.id === target.id ? { ...t, status: 'appealed' } : t));
+      takedowns = takedowns.map((t) => (t.id === target.id ? { ...t, status: 'appealed', appeal: undefined } : t));
       addToast(ti('mod_appeal.submitted'), 'success');
       closeAppeal();
     } catch (e) {
@@ -171,6 +171,13 @@
           {/if}
 
           <p class="mod-meta">{$t(marked ? 'mod_appeal.marked_at' : 'mod_appeal.removed_at', { date: fmtDate(td.created_at) })}</p>
+
+          {#if td.appeal?.status === 'rejected'}
+            <p class="mod-note"><strong>{$t('mod_appeal.declined')}</strong></p>
+          {/if}
+          {#if td.appeal?.response}
+            <p class="mod-reason"><span class="mod-label">{$t('mod_appeal.answer_label')}</span> {td.appeal.response}</p>
+          {/if}
 
           {#if td.status === 'active'}
             {#if days !== null}

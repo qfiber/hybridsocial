@@ -142,6 +142,21 @@ defmodule Hybridsocial.NotificationsTest do
                })
     end
 
+    test "a muted moderator's decisions still reach the recipient" do
+      alice = create_user("notif_alice3m", "notif_alice3m@example.com")
+      mod = create_user("notif_mod3m", "notif_mod3m@example.com")
+      {:ok, _mute} = Hybridsocial.Social.mute(alice.id, mod.id)
+
+      for type <- ~w(moderation_takedown moderation_sensitive appeal_approved appeal_rejected) do
+        assert {:ok, %{type: ^type}} =
+                 Notifications.create_notification(%{
+                   recipient_id: alice.id,
+                   actor_id: mod.id,
+                   type: type
+                 })
+      end
+    end
+
     test "creates notification with target_type and target_id" do
       alice = create_user("notif_alice4", "notif_alice4@example.com")
       bob = create_user("notif_bob4", "notif_bob4@example.com")

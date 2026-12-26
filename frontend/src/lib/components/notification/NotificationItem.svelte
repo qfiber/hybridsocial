@@ -75,6 +75,8 @@
         return null;
       case 'moderation_takedown':
       case 'moderation_sensitive':
+      case 'appeal_approved':
+      case 'appeal_rejected':
         return '/settings/moderation';
       case 'verification_approved':
       case 'verification_rejected':
@@ -89,9 +91,12 @@
   let others = $derived(actors.length - 1);
 
   // Types that read as a sentence without an actor in front.
-  const ACTORLESS = new Set(['poll', 'poll_ended', 'moderation_takedown', 'moderation_sensitive', 'verification_approved', 'verification_rejected']);
+  const ACTORLESS = new Set(['poll', 'poll_ended', 'moderation_takedown', 'moderation_sensitive', 'appeal_approved', 'appeal_rejected', 'verification_approved', 'verification_rejected']);
   let showActor = $derived(!ACTORLESS.has(notification.type));
-  let appealable = $derived(targetHref === '/settings/moderation');
+  let action = $derived.by(() => {
+    if (targetHref !== '/settings/moderation') return '';
+    return $t(notification.type.startsWith('appeal_') ? 'notifications.appeal_answer_action' : 'notifications.appeal_action');
+  });
 
   type ReactionGlyph =
     | { kind: 'emoji'; emoji: string }
@@ -134,6 +139,8 @@
     admin: 'notifications.desc_admin',
     moderation_takedown: 'notifications.desc_moderation_takedown',
     moderation_sensitive: 'notifications.desc_moderation_sensitive',
+    appeal_approved: 'notifications.desc_appeal_approved',
+    appeal_rejected: 'notifications.desc_appeal_rejected',
     verification_approved: 'notifications.desc_verification_approved',
     verification_rejected: 'notifications.desc_verification_rejected',
   };
@@ -172,6 +179,8 @@
     admin: 'shield_person',
     moderation_takedown: 'gavel',
     moderation_sensitive: 'gavel',
+    appeal_approved: 'gavel',
+    appeal_rejected: 'gavel',
     verification_approved: 'verified',
     verification_rejected: 'cancel',
   };
@@ -187,6 +196,7 @@
         return 'info';
       case 'favourite':
       case 'moderation_takedown':
+      case 'appeal_rejected':
       case 'verification_rejected':
         return 'danger';
       case 'reaction':
@@ -194,6 +204,7 @@
       case 'moderation_sensitive':
         return 'warning';
       case 'boost':
+      case 'appeal_approved':
       case 'verification_approved':
         return 'success';
       case 'mention':
@@ -207,7 +218,7 @@
   });
 
   let label = $derived(
-    [showActor ? actorName : '', othersText, description, appealable ? $t('notifications.appeal_action') : '', timeAgo].filter(Boolean).join(' ')
+    [showActor ? actorName : '', othersText, description, action, timeAgo].filter(Boolean).join(' ')
   );
 
   // Mark-read fires on every click; modifier-clicks open elsewhere but the
@@ -278,9 +289,9 @@
       {/if}
     {/if}
 
-    {#if appealable}
+    {#if action}
       <!-- The whole row is the link, so this is a button in looks only. -->
-      <span class="btn btn-primary btn-sm notification-action">{$t('notifications.appeal_action')}</span>
+      <span class="btn btn-primary btn-sm notification-action">{action}</span>
     {/if}
   </div>
 
