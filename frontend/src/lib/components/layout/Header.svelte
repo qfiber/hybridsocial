@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import Avatar from '$lib/components/ui/Avatar.svelte';
+  import BrandMark from '$lib/components/ui/BrandMark.svelte';
   import Dropdown from '$lib/components/ui/Dropdown.svelte';
   import { currentUser, isLoggedIn, logout, switchTo } from '$lib/stores/auth.js';
   import NotificationsBell from '$lib/components/notification/NotificationsBell.svelte';
@@ -164,16 +165,7 @@
             class="header-logo-img"
           />
         {:else}
-          <svg class="logo-mark" width="32" height="32" viewBox="0 0 32 32" fill="none">
-            <rect width="32" height="32" rx="10" fill="url(#logo-grad)" />
-            <text x="16" y="22" text-anchor="middle" fill="white" font-size="16" font-weight="800" font-family="'Manrope Variable', sans-serif">H</text>
-            <defs>
-              <linearGradient id="logo-grad" x1="0" y1="0" x2="32" y2="32">
-                <stop offset="0%" stop-color="#6c3edd" />
-                <stop offset="100%" stop-color="#7183da" />
-              </linearGradient>
-            </defs>
-          </svg>
+          <BrandMark size={28} />
           <span class="header-logo-text">{$instanceName}</span>
         {/if}
       </a>
