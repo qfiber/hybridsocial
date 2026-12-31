@@ -41,6 +41,14 @@
 			timeout 15s
 		}
 		client_ip_headers Cf-Connecting-Ip
+
+		# Behind Cloudflare, set CADDY_PROTOCOLS=h1. Cloudflare sends many
+		# visitors' requests over one HTTP/2 connection to us, and a video
+		# that a browser stopped reading then holds up all the others on it:
+		# feeds don't load, and a saved post looks like it failed. With h1,
+		# each request in progress has its own connection. Visitors still
+		# get HTTP/2 and HTTP/3 from Cloudflare.
+		protocols {$CADDY_PROTOCOLS:h1 h2 h3}
 	}
 }
 

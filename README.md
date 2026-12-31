@@ -96,6 +96,7 @@ must allow those too.
 ```bash
 cp .env.production.example .env
 nano .env                              # DOMAIN, and CADDY_TLS: your email, or "internal" with Cloudflare
+                                       # (and then CADDY_PROTOCOLS=h1)
 sh docker/generate-secrets.sh .env     # fills in the empty passwords and keys
 docker compose pull && docker compose up -d   # also creates or migrates the database
 docker compose exec backend bin/hybridsocial rpc \

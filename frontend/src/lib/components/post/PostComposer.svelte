@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { api } from '$lib/api/client.js';
+  import { createPost } from '$lib/api/statuses.js';
   import { uploadMedia, updateMedia } from '$lib/api/media.js';
   import { getInstanceDetails } from '$lib/api/instance.js';
   import { search } from '$lib/api/search.js';
@@ -1327,6 +1328,12 @@
         body.expires_in = Number(expiresIn);
       }
 
+      // A poll's end time is counted from now, so it differs on every try. Taken
+      // before the composer is cleared, which resets the poll's duration.
+      const fingerprint = JSON.stringify(
+        body.expires_at ? { ...body, expires_at: pollDuration } : body
+      );
+
       // Create optimistic post for immediate display
       const optimisticId = `pending-${Date.now()}`;
       const auth = get(authStore);
@@ -1461,7 +1468,7 @@
       }
 
       // Send to server, then replace optimistic with real
-      const newPost = await api.post('/api/v1/statuses', body);
+      const newPost = await createPost(body, fingerprint);
       window.dispatchEvent(new CustomEvent('post-replace', { detail: { oldId: optimisticId, post: newPost } }));
 
       // Published, so the drafts have served their purpose. Fire-and-forget.
