@@ -257,6 +257,7 @@ services:
       DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
       MEDIA_DOMAIN: ${MEDIA_DOMAIN:-}
       CADDY_TLS: ${CADDY_TLS:-internal}
+      CADDY_PROTOCOLS: ${CADDY_PROTOCOLS:-h1 h2 h3}
       CROWDSEC_BOUNCER_CADDY_KEY: ${CROWDSEC_BOUNCER_CADDY_KEY:?Run 'sh docker/generate-secrets.sh .env' first}
     # The default CMD points at /etc/caddy/Caddyfile; our config lives in the
     # mounted directory instead (see the volumes note below).

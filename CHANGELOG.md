@@ -6,6 +6,14 @@ version (site footer, admin service panel, `/api/v1/instance/info`).
 
 ## Unreleased
 
+### Before you upgrade
+- Behind Cloudflare, add `CADDY_PROTOCOLS=h1` to `.env` and recreate the `caddy`
+  container. Without it, a large video that a browser stops reading can hold up
+  other requests: feeds keep loading, and a saved post looks like it failed.
+
+### Web
+- Pressing Post again after a connection error no longer publishes the post twice.
+
 ### Federation
 - Posts no longer go to accounts that their server switched off, and other
   followers on that server no longer miss them because of it.

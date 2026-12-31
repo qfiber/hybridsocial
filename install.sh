@@ -97,7 +97,7 @@ else
   cp .env.production.example .env
   chmod 600 .env
   set_env DOMAIN "$DOMAIN"
-  if yes "$CLOUDFLARE"; then set_env CADDY_TLS internal; else set_env CADDY_TLS "$OWNER_EMAIL"; fi
+  if yes "$CLOUDFLARE"; then set_env CADDY_TLS internal; set_env CADDY_PROTOCOLS h1; else set_env CADDY_TLS "$OWNER_EMAIL"; fi
   if yes "$SETUP_EMAIL"; then
     for name in SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASSWORD MAIL_FROM; do
       eval "set_env $name \"\$$name\""
