@@ -13,6 +13,11 @@ version (site footer, admin service panel, `/api/v1/instance/info`).
 
 ### Web
 - Sending a post or reply again after a connection error no longer publishes it twice.
+- A large video from another server no longer holds up everything else on a slow
+  connection: it is sent in pieces.
+- Reloading Home right after posting or deleting shows the change, and Delete says so
+  when it didn't work.
+- Dialogs opened from a post cover the page instead of just the post.
 
 ### Federation
 - Posts no longer go to accounts that their server switched off, and other

@@ -199,6 +199,19 @@ defmodule Hybridsocial.Social.PostsTest do
   end
 
   describe "delete_post/2" do
+    test "the author's cached Home is cleared by a new post and by deleting it" do
+      user = create_user("cachedhome", "cachedhome@example.com")
+      key = "feed:home:ser:#{user.id}:chrono"
+
+      Hybridsocial.Cache.set(key, [])
+      {:ok, post} = Posts.create_post(user.id, %{"content" => "hello", "visibility" => "public"})
+      assert Hybridsocial.Cache.get(key) == nil
+
+      Hybridsocial.Cache.set(key, [%{"id" => post.id}])
+      {:ok, _} = Posts.delete_post(post.id, user.id)
+      assert Hybridsocial.Cache.get(key) == nil
+    end
+
     test "soft deletes own post" do
       identity = create_user("deleter", "deleter@test.com")
       {:ok, post} = Posts.create_post(identity.id, %{"content" => "To delete"})

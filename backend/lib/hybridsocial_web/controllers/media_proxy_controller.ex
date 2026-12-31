@@ -37,6 +37,11 @@ defmodule HybridsocialWeb.MediaProxyController do
   # (see issue #24). Still bounded so a hostile upstream can't fill disk.
   @default_max_file_bytes 100_000_000
 
+  # The most to send for a range without an end. Players ask for the rest as
+  # they need it, and other answers on the visitor's connection get a turn in
+  # between: a whole video could hold them up until it had been sent.
+  @open_range_bytes 1_048_576
+
   defp max_file_bytes do
     case Config.get("media_proxy_max_bytes", @default_max_file_bytes) do
       n when is_integer(n) and n > 0 -> n
@@ -180,6 +185,7 @@ defmodule HybridsocialWeb.MediaProxyController do
   defp send_range_or_full(conn, path, range, file_size) do
     with %{"bytes" => bytes} <- Plug.Conn.Utils.params(range),
          {range_start, range_end} <- parse_range(bytes, file_size) do
+      range_end = shorten_open_range(conn, bytes, range_start, range_end)
       length = range_end - range_start + 1
 
       conn
@@ -188,6 +194,16 @@ defmodule HybridsocialWeb.MediaProxyController do
     else
       _ -> send_file_or_hangup(conn, 200, path)
     end
+  end
+
+  # Only for players. Other clients, such as a download being resumed, may take
+  # what they get for the whole rest.
+  defp shorten_open_range(conn, bytes, range_start, range_end) do
+    [content_type | _] = get_resp_header(conn, "content-type")
+
+    if String.ends_with?(bytes, "-") and String.starts_with?(content_type, ["video/", "audio/"]),
+      do: min(range_end, range_start + @open_range_bytes - 1),
+      else: range_end
   end
 
   # A client that hangs up mid-transfer (seeking a video, scrolling away, or

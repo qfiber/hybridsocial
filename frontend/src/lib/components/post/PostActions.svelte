@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Post } from '$lib/api/types.js';
-  import { api } from '$lib/api/client.js';
+  import { api, ApiError } from '$lib/api/client.js';
   import { authStore } from '$lib/stores/auth.js';
   import { mute, unmute, block, unblock, blockDomain } from '$lib/api/accounts.js';
   import { pinPost, unpinPost } from '$lib/api/statuses.js';
@@ -1348,6 +1348,7 @@
   }
 
   let showDeleteConfirm = $state(false);
+  let deleting = $state(false);
 
   function handleDelete(e: MouseEvent) {
     e.stopPropagation();
@@ -1356,12 +1357,18 @@
   }
 
   async function confirmDelete() {
+    if (deleting) return;
+    deleting = true;
     try {
-      await api.delete(`/api/v1/statuses/${post.id}`);
+      await api.delete(`/api/v1/statuses/${post.id}`).catch((err) => {
+        // Already gone, as when the answer to an earlier try was lost.
+        if (!(err instanceof ApiError && err.status === 404)) throw err;
+      });
       window.dispatchEvent(new CustomEvent('post-deleted', { detail: { id: post.id } }));
     } catch {
-      // Handle error
+      addToast(translate('common.error'), 'error');
     }
+    deleting = false;
     showDeleteConfirm = false;
   }
 
@@ -1732,20 +1739,20 @@
 {/if}
 
 {#if showDeleteConfirm}
-  <div class="dialog-overlay" onclick={cancelDelete} role="dialog" aria-modal="true" aria-label={$t('post.confirm_delete_label')}>
+  <div use:portal={true} class="dialog-overlay" onclick={cancelDelete} role="dialog" aria-modal="true" aria-label={$t('post.confirm_delete_label')}>
     <div class="dialog-panel" onclick={(e) => e.stopPropagation()}>
       <h3 class="dialog-title">{$t('post.delete_title')}</h3>
       <p class="dialog-message">{$t('post.delete_message')}</p>
       <div class="dialog-actions">
         <button type="button" class="dialog-cancel" onclick={cancelDelete}>{$t('common.cancel')}</button>
-        <button type="button" class="dialog-confirm-danger" onclick={confirmDelete}>{$t('post.delete')}</button>
+        <button type="button" class="dialog-confirm-danger" onclick={confirmDelete} disabled={deleting} aria-busy={deleting}>{$t('post.delete')}</button>
       </div>
     </div>
   </div>
 {/if}
 
 {#if showReportModal}
-  <div class="dialog-overlay" onclick={cancelReport} role="dialog" aria-modal="true" aria-label={$t('report.modal_label')}>
+  <div use:portal={true} class="dialog-overlay" onclick={cancelReport} role="dialog" aria-modal="true" aria-label={$t('report.modal_label')}>
     <div class="dialog-panel report-panel" onclick={(e) => e.stopPropagation()}>
       <button
         type="button"
@@ -1857,7 +1864,7 @@
 {/if}
 
 {#if confirmAction}
-  <div class="dialog-overlay" onclick={() => confirmAction = null} role="dialog" aria-modal="true" aria-label={confirmMessages[confirmAction].title}>
+  <div use:portal={true} class="dialog-overlay" onclick={() => confirmAction = null} role="dialog" aria-modal="true" aria-label={confirmMessages[confirmAction].title}>
     <div class="dialog-panel" onclick={(e) => e.stopPropagation()}>
       <h3 class="dialog-title">{confirmMessages[confirmAction].title}</h3>
       <p class="dialog-message">{confirmMessages[confirmAction].message}</p>
@@ -1876,7 +1883,7 @@
 {/if}
 
 {#if showReactionDetail}
-  <div class="reactions-modal-overlay" onclick={() => showReactionDetail = false} role="dialog" aria-modal="true" aria-label={$t('post.reactions')}>
+  <div use:portal={true} class="reactions-modal-overlay" onclick={() => showReactionDetail = false} role="dialog" aria-modal="true" aria-label={$t('post.reactions')}>
     <div class="reactions-modal" onclick={(e) => e.stopPropagation()}>
       <div class="reactions-modal-header">
         <h3 class="reactions-modal-title">{$t('post.reactions')}</h3>
@@ -1942,7 +1949,7 @@
 {/if}
 
 {#if showHistoryModal}
-  <div class="reactions-modal-overlay" onclick={() => showHistoryModal = false} role="dialog" aria-modal="true" aria-label={$t('post.edit_history')}>
+  <div use:portal={true} class="reactions-modal-overlay" onclick={() => showHistoryModal = false} role="dialog" aria-modal="true" aria-label={$t('post.edit_history')}>
     <div class="reactions-modal" onclick={(e) => e.stopPropagation()}>
       <div class="reactions-modal-header">
         <h3 class="reactions-modal-title">{$t('post.edit_history_title')}</h3>
