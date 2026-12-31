@@ -377,6 +377,7 @@ defmodule Hybridsocial.Social.Posts do
         if scheduled_for_future?(post) do
           {:ok, post}
         else
+          Hybridsocial.Cache.FeedCache.invalidate_home_timeline(uploader_id)
           {:ok, run_post_published_hooks(post)}
         end
 
@@ -1027,6 +1028,7 @@ defmodule Hybridsocial.Social.Posts do
             decrement_reply_count(deleted.parent_id)
           end
 
+          Hybridsocial.Cache.FeedCache.invalidate_home_timeline(identity_id)
           Phoenix.PubSub.broadcast(Hybridsocial.PubSub, "posts", {:post_deleted, post_id})
           federate_delete(deleted)
 
