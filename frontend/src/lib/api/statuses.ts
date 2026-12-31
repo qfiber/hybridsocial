@@ -1,4 +1,4 @@
-import { api } from './client.js';
+import { api, ApiError } from './client.js';
 import type { Post, PaginatedResponse } from './types.js';
 
 export interface CreatePostRequest {
@@ -17,8 +17,32 @@ export interface CreatePostRequest {
   };
 }
 
-export function createPost(data: CreatePostRequest): Promise<Post> {
-  return api.post('/api/v1/statuses', data);
+// Posts that may have been saved without us hearing back. Sending the same one
+// again reuses its key, so the server doesn't publish it twice.
+const unconfirmed = new Map<string, string>();
+
+/** `fingerprint` tells a retry from a new post, if `data` differs on every try. */
+export async function createPost(
+  data: CreatePostRequest | Record<string, unknown>,
+  fingerprint = JSON.stringify(data),
+): Promise<Post> {
+  const key = unconfirmed.get(fingerprint) ?? crypto.randomUUID();
+  unconfirmed.set(fingerprint, key);
+  try {
+    const post = await api.request<Post>('POST', '/api/v1/statuses', {
+      body: data,
+      headers: { 'Idempotency-Key': key },
+    });
+    unconfirmed.delete(fingerprint);
+    return post;
+  } catch (err) {
+    // A clear refusal ends the attempt. 409 means it is still being saved, and
+    // a 5xx may come from a proxy after the post was saved.
+    if (err instanceof ApiError && err.status < 500 && err.status !== 409) {
+      unconfirmed.delete(fingerprint);
+    }
+    throw err;
+  }
 }
 
 export function getPost(id: string): Promise<Post> {

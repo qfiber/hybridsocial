@@ -12,7 +12,7 @@ version (site footer, admin service panel, `/api/v1/instance/info`).
   other requests: feeds keep loading, and a saved post looks like it failed.
 
 ### Web
-- Pressing Post again after a connection error no longer publishes the post twice.
+- Sending a post or reply again after a connection error no longer publishes it twice.
 
 ### Federation
 - Posts no longer go to accounts that their server switched off, and other

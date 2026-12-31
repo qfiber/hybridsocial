@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { api } from '$lib/api/client.js';
+  import { createPost } from '$lib/api/statuses.js';
   import { uploadMedia, updateMedia } from '$lib/api/media.js';
   import { getInstanceDetails } from '$lib/api/instance.js';
   import { search } from '$lib/api/search.js';
@@ -1242,21 +1243,6 @@
     }
   }
 
-  // The last post that may have been saved without us hearing back. Sending the
-  // same one again reuses its key, so the server doesn't publish it twice.
-  let unconfirmed: { fingerprint: string; key: string } | null = null;
-
-  function idempotencyKey(body: Record<string, unknown>): string {
-    // A poll's end time is counted from now, so it differs on every try.
-    const fingerprint = JSON.stringify(
-      body.expires_at ? { ...body, expires_at: pollDuration } : body
-    );
-    if (unconfirmed?.fingerprint !== fingerprint) {
-      unconfirmed = { fingerprint, key: crypto.randomUUID() };
-    }
-    return unconfirmed.key;
-  }
-
   async function handleSubmit() {
     if (!canSubmit) return;
     loading = true;
@@ -1342,8 +1328,11 @@
         body.expires_in = Number(expiresIn);
       }
 
-      // Before the composer is cleared, which resets the poll's duration.
-      const key = idempotencyKey(body);
+      // A poll's end time is counted from now, so it differs on every try. Taken
+      // before the composer is cleared, which resets the poll's duration.
+      const fingerprint = JSON.stringify(
+        body.expires_at ? { ...body, expires_at: pollDuration } : body
+      );
 
       // Create optimistic post for immediate display
       const optimisticId = `pending-${Date.now()}`;
@@ -1479,11 +1468,7 @@
       }
 
       // Send to server, then replace optimistic with real
-      const newPost = await api.request('POST', '/api/v1/statuses', {
-        body,
-        headers: { 'Idempotency-Key': key },
-      });
-      unconfirmed = null;
+      const newPost = await createPost(body, fingerprint);
       window.dispatchEvent(new CustomEvent('post-replace', { detail: { oldId: optimisticId, post: newPost } }));
 
       // Published, so the drafts have served their purpose. Fire-and-forget.
@@ -1504,9 +1489,6 @@
         addToast(translate('composer.post_published'), 'success');
       }
     } catch (err) {
-      // A clear refusal ends the attempt. 409 means it is still being saved, and
-      // a 5xx may come from a proxy after the post was saved.
-      if (err instanceof ApiError && err.status < 500 && err.status !== 409) unconfirmed = null;
       const message = publishErrorMessage(err);
       if (restoreWritten) restoreWritten(message);
       else error = message;
