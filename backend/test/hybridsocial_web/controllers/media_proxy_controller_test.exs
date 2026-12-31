@@ -95,6 +95,29 @@ defmodule HybridsocialWeb.MediaProxyControllerTest do
     assert response(conn, 206) == binary_part(@body, 0, 3)
   end
 
+  test "sends a video in pieces when the range has no end", %{conn: conn} do
+    Config.set("media_proxy_cache_enabled", true)
+    piece = 1_048_576
+    video = :binary.copy("v", piece + 10)
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      conn |> Plug.Conn.put_resp_content_type("video/mp4", nil) |> Plug.Conn.send_resp(200, video)
+    end)
+
+    ask = fn range -> conn |> put_req_header("range", range) |> get(proxy_path()) end
+
+    first = ask.("bytes=0-")
+    assert byte_size(response(first, 206)) == piece
+    assert get_resp_header(first, "content-range") == ["bytes 0-#{piece - 1}/#{piece + 10}"]
+
+    rest = ask.("bytes=#{piece}-")
+    assert byte_size(response(rest, 206)) == 10
+    assert get_resp_header(rest, "content-range") == ["bytes #{piece}-#{piece + 9}/#{piece + 10}"]
+
+    # A range with an end is sent as asked.
+    assert byte_size(response(ask.("bytes=0-#{piece + 5}"), 206)) == piece + 6
+  end
+
   # #317: a client hanging up mid-transfer made the adapter raise after the
   # 206 headers went out, and Phoenix logged a second response, a 500.
   defmodule HangupAdapter do
