@@ -1,14 +1,13 @@
 <script lang="ts">
   // Managed hosting CTA — shown on the About page for everyone (logged-in
   // and anonymous). Also used in the anonymous legal sidebar.
-  import { t } from '$lib/stores/i18n.js';
+  import { t, locale } from '$lib/stores/i18n.js';
+  import { projectSite } from '$lib/utils/project-site.js';
 
   let {
     variant = 'card',
-    href = 'https://hybridsocial.io/hosting',
   }: {
     variant?: 'card' | 'inline';
-    href?: string;
   } = $props();
 </script>
 
@@ -38,7 +37,7 @@
     </li>
   </ul>
 
-  <a class="hosting-cta" {href} target="_blank" rel="noopener">
+  <a class="hosting-cta" href={projectSite('hosting/', $locale)} target="_blank" rel="noopener">
     {$t('hosting.cta')}
     <span aria-hidden="true" class="cta-arrow">→</span>
   </a>
