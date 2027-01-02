@@ -12,6 +12,8 @@ version (site footer, admin service panel, `/api/v1/instance/info`).
   other requests: feeds keep loading, and a saved post looks like it failed.
 
 ### Web
+- On the sign-in page, "Create a server" opens the hosting page on hybridsocial.dev and
+  "Explore servers" its list of servers. Before, they led to sign-up and to a missing page.
 - Sending a post or reply again after a connection error no longer publishes it twice.
 - A large video from another server no longer holds up everything else on a slow
   connection: it is sent in pieces.

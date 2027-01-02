@@ -7,7 +7,8 @@
   import Avatar from '$lib/components/ui/Avatar.svelte';
   import { syncPushSubscription } from '$lib/utils/push.js';
   import { tError } from '$lib/utils/i18n.js';
-  import { t } from '$lib/stores/i18n.js';
+  import { t, locale } from '$lib/stores/i18n.js';
+  import { projectSite } from '$lib/utils/project-site.js';
   import { powFields } from '$lib/utils/pow.js';
   import { encodeBase64Url } from '$lib/utils/base64url.js';
   import { instanceName } from '$lib/stores/instance.js';
@@ -613,8 +614,8 @@
     <p class="auth-info-desc">
       {$t('login.new_here_hint')}
     </p>
-    <a href="/register" class="auth-info-link">{$t('login.create_server')} <span class="rtl-mirror auth-arrow" aria-hidden="true">&rarr;</span></a>
-    <a href="/explore" class="auth-info-link">{$t('login.explore_servers')} <span class="rtl-mirror auth-arrow" aria-hidden="true">&rarr;</span></a>
+    <a href={projectSite('hosting/', $locale)} class="auth-info-link">{$t('login.create_server')} <span class="rtl-mirror auth-arrow" aria-hidden="true">&rarr;</span></a>
+    <a href={projectSite('servers/', $locale)} class="auth-info-link">{$t('login.explore_servers')} <span class="rtl-mirror auth-arrow" aria-hidden="true">&rarr;</span></a>
   </div>
 {/if}
 
