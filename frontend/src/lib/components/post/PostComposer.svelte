@@ -2626,6 +2626,8 @@
     max-height: 40vh;
     max-height: 40dvh;
     padding: 4px 0;
+    /* Keeps long text off the scrollbar. */
+    padding-inline-end: 12px;
     border: none;
     font-size: 1.125rem;
     color: var(--color-text);
@@ -2636,7 +2638,6 @@
        glyph flow automatically based on the first strong-directional
        character. */
     text-align: start;
-    unicode-bidi: plaintext;
   }
 
   .composer-textarea::placeholder {

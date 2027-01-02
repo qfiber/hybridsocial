@@ -726,7 +726,6 @@
        strong character, and text-align: start flips the alignment
        along with it so Arabic/Hebrew input right-aligns automatically. */
     text-align: start;
-    unicode-bidi: plaintext;
   }
 
   /* iOS Safari auto-zooms the page when a focused input's font is < 16px and

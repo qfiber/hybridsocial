@@ -27,6 +27,8 @@ version (site footer, admin service panel, `/api/v1/instance/info`).
   connection: it is sent in pieces.
 - Reloading Home right after posting or deleting shows the change, and Delete says so
   when it didn't work.
+- Enter in an Arabic or Hebrew post, reply or message puts the cursor on the right of the
+  new line, not on the left, and long text no longer touches the scrollbar.
 - Dialogs opened from a post cover the page instead of just the post.
 - The new HybridSocial logo and icons, where a server hasn't uploaded its own.
 - Donations: Nano (XNO) addresses.

@@ -502,6 +502,13 @@ select {
   font: inherit;
 }
 
+/* The whole text takes the direction of its first letter. Browsers decide it line
+   by line, and an empty line counts as left-to-right: in Arabic, Enter put the
+   cursor at the wrong end of the new line. */
+textarea[dir='auto'] {
+  unicode-bidi: isolate;
+}
+
 ul,
 ol {
   list-style: none;

@@ -1099,7 +1099,6 @@
     line-height: 1.35;
     resize: none;
     outline: none;
-    unicode-bidi: plaintext;
   }
 
   .lightbox-comment-input:focus {
