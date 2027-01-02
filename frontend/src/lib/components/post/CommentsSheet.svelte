@@ -792,7 +792,6 @@
     font-size: 16px;
     line-height: 1.35;
     text-align: start;
-    unicode-bidi: plaintext;
   }
 
   .cs-send {
