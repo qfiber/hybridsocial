@@ -77,6 +77,8 @@ defmodule Hybridsocial.Application do
             # Hard-deletes media soft-deleted >7 days ago — covers
             # post-edit removals plus any other soft-delete path.
             Hybridsocial.Media.PurgeWorker,
+            # Erases accounts deleted more than deleted_account_retention_days ago (default 30)
+            Hybridsocial.Accounts.AccountErasureWorker,
             # Prunes encrypted backups older than backup_retention_days (default 30)
             Hybridsocial.Admin.BackupExpiryWorker,
             # Prunes resolved/dismissed reports older than report_retention_days (default 90)
