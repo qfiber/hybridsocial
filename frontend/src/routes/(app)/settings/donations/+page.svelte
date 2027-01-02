@@ -24,6 +24,7 @@
     { id: 'ada', name: 'Cardano', icon: 'A' },
     { id: 'dot', name: 'Polkadot', icon: 'P' },
     { id: 'bnb', name: 'BNB', icon: 'B' },
+    { id: 'xno', name: 'Nano', icon: 'N' },
     { id: 'usdt', name: 'USDT', icon: 'T' },
     { id: 'usdc', name: 'USDC', icon: 'U' },
   ];

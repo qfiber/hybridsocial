@@ -5,7 +5,7 @@ defmodule Hybridsocial.Premium.CryptoAddress do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
-  @supported_coins ~w(btc eth xmr sol ltc doge ada dot bnb usdt usdc)
+  @supported_coins ~w(btc eth xmr sol ltc doge ada dot bnb xno usdt usdc)
 
   schema "crypto_addresses" do
     belongs_to :identity, Hybridsocial.Accounts.Identity
@@ -41,6 +41,7 @@ defmodule Hybridsocial.Premium.CryptoAddress do
       "ada" => "Cardano",
       "dot" => "Polkadot",
       "bnb" => "BNB",
+      "xno" => "Nano",
       "usdt" => "USDT",
       "usdc" => "USDC"
     }[coin] || coin
