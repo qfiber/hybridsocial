@@ -18,6 +18,8 @@ version (site footer, admin service panel, `/api/v1/instance/info`).
 - Reloading Home right after posting or deleting shows the change, and Delete says so
   when it didn't work.
 - Dialogs opened from a post cover the page instead of just the post.
+- The new HybridSocial logo and icons, where a server hasn't uploaded its own.
+- Donations: Nano (XNO) addresses.
 
 ### Federation
 - Posts no longer go to accounts that their server switched off, and other

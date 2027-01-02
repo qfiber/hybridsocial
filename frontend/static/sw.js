@@ -1,5 +1,5 @@
 // Bump when OFFLINE_ASSETS change, so `activate` drops the old cache.
-const CACHE_NAME = 'hybridsocial-v4';
+const CACHE_NAME = 'hybridsocial-v5';
 
 // What the offline fallback needs to render with no network. Deliberately
 // tiny: navigations are network-first and nothing personal is cached — a
