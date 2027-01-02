@@ -10,6 +10,14 @@ version (site footer, admin service panel, `/api/v1/instance/info`).
 - Behind Cloudflare, add `CADDY_PROTOCOLS=h1` to `.env` and recreate the `caddy`
   container. Without it, a large video that a browser stops reading can hold up
   other requests: feeds keep loading, and a saved post looks like it failed.
+- Accounts that were deleted more than 30 days ago are now erased for good, including
+  those deleted before this version, within an hour of the upgrade. To look at them first,
+  set `deleted_account_retention_days` to 0 (Settings, Data retention) **before** upgrading.
+
+### Accounts
+- "Delete account" keeps its promise: 30 days later the account's posts, files, email,
+  sign-ins and profile are erased. Until now the account was only hidden. The text beside the
+  button no longer says that signing in cancels it, which never worked.
 
 ### Web
 - On the sign-in page, "Create a server" opens the hosting page on hybridsocial.dev and
